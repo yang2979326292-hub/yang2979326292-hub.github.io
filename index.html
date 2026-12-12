@@ -496,18 +496,16 @@
   .share-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:16px;}
   .share-actions .btn{flex:1 1 42%;padding:12px 8px;font-size:13.5px;}
   .share-tip{margin:14px 0 0;font-size:11.5px;line-height:1.65;color:rgba(244,247,245,.40);}
-  .sound-btn{
-    position:fixed;right:16px;bottom:104px;z-index:36;width:46px;height:46px;border-radius:50%;
-    border:1px solid rgba(255,255,255,.22);background:rgba(12,20,17,.55);
-    -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
-    color:#f4f7f5;font-size:19px;line-height:1;display:flex;align-items:center;justify-content:center;
-    cursor:pointer;padding:0;transition:transform .18s ease, background .2s ease;
+  .photo-lib{display:flex;gap:8px;overflow-x:auto;padding:2px 0 4px;margin-top:10px;scrollbar-width:thin;}
+  .photo-lib:empty{display:none;}
+  .plib-item{
+    flex:0 0 auto;width:56px;height:56px;border-radius:10px;padding:0;overflow:hidden;cursor:pointer;
+    border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.05);position:relative;
+    transition:transform .16s ease, border-color .16s ease, box-shadow .16s ease;
   }
-  .sound-btn:hover{transform:scale(1.06);background:rgba(20,32,27,.72);}
-  .sound-btn[aria-pressed="true"]{box-shadow:0 0 0 1px rgba(214,181,110,.55),0 0 18px rgba(214,181,110,.28);}
-  .sound-btn.attn{animation:sndPulse 2.2s ease-in-out infinite;}
-  @keyframes sndPulse{0%,100%{box-shadow:0 0 0 0 rgba(214,181,110,.42);}55%{box-shadow:0 0 0 11px rgba(214,181,110,0);}}
-  @media (max-width:720px){ .sound-btn{width:42px;height:42px;font-size:17px;right:12px;bottom:94px;} }
+  .plib-item img{width:100%;height:100%;object-fit:cover;display:block;}
+  .plib-item.on{border-color:rgba(214,181,110,.95);box-shadow:0 0 0 2px rgba(214,181,110,.35),0 0 16px rgba(214,181,110,.35);transform:translateY(-2px);}
+  .plib-item.on::after{content:'已选';position:absolute;left:0;right:0;bottom:0;font-size:9px;line-height:13px;text-align:center;background:rgba(214,181,110,.9);color:#1b1409;font-weight:700;}
 </style>
 </head>
 <body>
@@ -728,12 +726,14 @@
       <button class="chip" type="button" data-shape="star">星形</button>
     </div>
     <div class="orns" id="orns"></div>
-    <p class="tip-line">先选上面「挂法」，再上传图片 → 照片就按这个形状上树 · 树上挂饰可拖动挪位置、点一下放大 · 这一栏左右滑动还有更多</p>
+    <p class="tip-line">点一张照片选中它 → 再点上面「挂法」，照片就按这个形状挂上树 · 树上挂饰可拖动挪位置、点一下放大</p>
     <div class="orn-tools">
-      <button class="mini-btn" id="ornUpload" type="button" style="font-weight:600;">＋ 上传图片</button>
+      <button class="mini-btn" id="ornUpload" type="button" style="font-weight:600;">＋ 批量上传图片</button>
       <button class="mini-btn" id="ornFill" type="button">随机挂满</button>
       <button class="mini-btn" id="ornClear" type="button">全部取下</button>
     </div>
+    <div class="photo-lib" id="photoLib"></div>
+    <p class="tip-line" id="photoLibTip" style="display:none;">照片库（可一次选多张）：点一张选中，再点「挂法」挂上树；再点一次取消选中</p>
   </div>
 
   <div class="field">
@@ -785,8 +785,6 @@
 </aside>
 
 <div class="toast" id="toast"></div>
-
-<button class="sound-btn" id="soundBtn" type="button" aria-pressed="false" aria-label="播放音乐">🔈</button>
 
 <div class="share" id="shareOverlay" aria-hidden="true">
   <div class="share-card">
@@ -3245,39 +3243,99 @@
   /* 照片挂法 */
   var shapeChips = document.getElementById('shapeChips');
   var SHAPE_LABEL = { ball:'圆球', round:'方框', tag:'吊牌', heart:'心形', star:'星形' };
+
+  /* ===== 照片库：支持一次选多张，先入库存，再手点选哪张、哪种挂法 ===== */
+  var photoLib = [];
+  var photoPick = -1;
+  var photoLibEl = document.getElementById('photoLib');
+  var photoLibTip = document.getElementById('photoLibTip');
+
+  function renderPhotoLib(){
+    if (!photoLibEl) return;
+    while (photoLibEl.firstChild) photoLibEl.removeChild(photoLibEl.firstChild);
+    photoLib.forEach(function(it, idx){
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'plib-item' + (idx === photoPick ? ' on' : '');
+      b.setAttribute('aria-pressed', idx === photoPick ? 'true' : 'false');
+      b.title = '第 ' + (idx + 1) + ' 张';
+      var im = document.createElement('img');
+      im.src = it.src; im.alt = '照片' + (idx + 1); im.draggable = false;
+      b.appendChild(im);
+      b.addEventListener('click', function(){
+        photoPick = (photoPick === idx) ? -1 : idx;
+        renderPhotoLib();
+        showToast(photoPick >= 0
+          ? ('已选中第 ' + (idx + 1) + ' 张 · 点上面「挂法」挂上树')
+          : '已取消选中');
+      });
+      photoLibEl.appendChild(b);
+    });
+    if (photoLibTip) photoLibTip.style.display = photoLib.length ? 'block' : 'none';
+  }
+
+  function placePhoto(idx, shape){
+    var it = photoLib[idx];
+    if (!it){ showToast('先点一张照片选中它'); return; }
+    var key = 'photo_' + Date.now() + '_' + idx;
+    var shp = shape || state.ornShape || 'ball';
+    ornCache[key] = it.im;
+    addOrnament(it.im, key, true, shp);
+    showToast('第 ' + (idx + 1) + ' 张已挂上树（' + (SHAPE_LABEL[shp] || '') + '）· 拖一拖调位置');
+  }
+
   Array.prototype.forEach.call(shapeChips.children, function(el){
     el.addEventListener('click', function(){
       state.ornShape = el.getAttribute('data-shape');
       Array.prototype.forEach.call(shapeChips.children, function(c){ c.setAttribute('aria-pressed', 'false'); });
       el.setAttribute('aria-pressed', 'true');
-      showToast('照片挂法：' + (SHAPE_LABEL[state.ornShape] || ''));
+      if (photoPick >= 0){
+        placePhoto(photoPick, state.ornShape);
+        photoPick = -1;
+        renderPhotoLib();
+      } else {
+        showToast('照片挂法：' + (SHAPE_LABEL[state.ornShape] || '') + ' · 点照片选中它就会挂这个形状');
+      }
     });
   });
 
   document.getElementById('ornUpload').addEventListener('click', function(){ ornFile.click(); });
 
+  ornFile.multiple = true;
   ornFile.addEventListener('change', function(){
-    var f = ornFile.files && ornFile.files[0];
-    if (!f) return;
-    if (!/^image\//.test(f.type)){ showToast('请选择图片文件'); return; }
-    var fr = new FileReader();
-    fr.onload = function(){
-      var im = new Image();
-      im.onload = function(){
-        var key = 'photo_' + Date.now();
-        var shp = state.ornShape || 'ball';
-        ornCache[key] = im;
-        makeOrnTile('我的图片（' + (SHAPE_LABEL[shp] || '') + '）', fr.result, function(){
-          addOrnament(im, key, true, state.ornShape);
-        });
-        addOrnament(im, key, true, shp);
-        showToast('照片已挂上树（' + (SHAPE_LABEL[shp] || '') + '）· 点它可以放大');
-      };
-      im.onerror = function(){ showToast('这张图读不出来'); };
-      im.src = fr.result;
-    };
-    fr.readAsDataURL(f);
+    var files = Array.prototype.slice.call(ornFile.files || []);
     ornFile.value = '';
+    var picked = files.filter(function(f){ return /^image\//.test(f.type); });
+    if (!picked.length){ if (files.length) showToast('请选择图片文件'); return; }
+    showToast('正在读入 ' + picked.length + ' 张照片…');
+    var i = 0, added = 0;
+    (function next(){
+      if (i >= picked.length){
+        renderPhotoLib();
+        showToast(added ? ('照片库已加入 ' + added + ' 张 · 点一张选中，再点「挂法」')
+                        : '这些图读不出来，换别的试试');
+        return;
+      }
+      var f = picked[i++];
+      var fr = new FileReader();
+      fr.onload = function(){
+        shrinkImage(fr.result, 340, 0.75, function(small){
+          if (!small){ next(); return; }
+          var im = new Image();
+          im.onload = function(){
+            photoLib.push({ src: small, im: im });
+            added++;
+            photoPick = photoLib.length - 1;
+            renderPhotoLib();
+            next();
+          };
+          im.onerror = function(){ next(); };
+          im.src = small;
+        });
+      };
+      fr.onerror = function(){ next(); };
+      fr.readAsDataURL(f);
+    })();
   });
 
   document.getElementById('ornFill').addEventListener('click', function(){
@@ -3430,30 +3488,6 @@
     var up = document.getElementById('musicUpload');
     if (up) up.setAttribute('aria-pressed', mode === 'file' ? 'true' : 'false');
     if (mode !== 'none') PENDING_MUSIC = null;
-    if (typeof syncSoundBtn === 'function') syncSoundBtn();
-  }
-
-  /* 右下角音乐开关：对方设备被浏览器拦了自动播放，点一下就有声 */
-  var soundBtn = document.getElementById('soundBtn');
-  function syncSoundBtn(){
-    if (!soundBtn) return;
-    var on = (typeof synth !== 'undefined' && synth.playing) || (audioEl && audioEl.paused === false);
-    soundBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    soundBtn.textContent = on ? '🔊' : '🔈';
-    soundBtn.setAttribute('aria-label', on ? '关闭音乐' : '播放音乐');
-    if (on) soundBtn.classList.remove('attn');
-  }
-  if (soundBtn){
-    soundBtn.addEventListener('click', function(){
-      var on = (typeof synth !== 'undefined' && synth.playing) || (audioEl && audioEl.paused === false);
-      if (on){ setMusic('none'); }
-      else {
-        var pick = (state.music && state.music !== 'none') ? state.music
-                 : ((PENDING_MUSIC && PENDING_MUSIC !== 'none') ? PENDING_MUSIC : 'jingle');
-        setMusic(pick);
-      }
-      syncSoundBtn();
-    });
   }
 
   var musicChips = document.getElementById('musicChips');
@@ -3572,18 +3606,34 @@
       p.o.push(it);
       if (isPhoto && o.im && o.im.src) jobs.push({ it: it, src: o.im.src });
     });
-    var i = 0;
-    (function next(){
-      if (i >= jobs.length){ cb(p); return; }
-      var j = jobs[i++];
-      shrinkImage(j.src, 220, 0.55, function(data){
-        j.it.src = data;
-        next();
-      });
-    })();
+    /* 照片要塞进链接里：越小链接越短。先 150px，还太长就再压，实在放不下才丢 */
+    var stages = [{ w: 150, q: 0.45 }, { w: 112, q: 0.38 }, { w: 88, q: 0.32 }];
+    var si = 0;
+    function pass(){
+      var i = 0;
+      (function next(){
+        if (i >= jobs.length){
+          if (b64e(JSON.stringify(p)).length > SHARE_BUDGET && si < stages.length - 1){
+            si++; pass(); return;
+          }
+          for (var k = p.o.length - 1; k >= 0 && b64e(JSON.stringify(p)).length > SHARE_BUDGET; k--){
+            if (p.o[k].k === 'p' && p.o[k].src){ p.o[k].src = ''; p.o[k].dropped = 1; }
+          }
+          cb(p); return;
+        }
+        var j = jobs[i++];
+        shrinkImage(j.src, stages[si].w, stages[si].q, function(data){
+          if (data) j.it.src = data;
+          next();
+        });
+      })();
+    }
+    pass();
   }
 
   /* 网址别太长，超了就把照片一张张拿掉 */
+  var SHARE_BUDGET = 42000;
+
   function encodePayload(p, budget){
     var code = b64e(JSON.stringify(p));
     for (var i = p.o.length - 1; i >= 0 && code.length > budget; i--){
@@ -3602,14 +3652,14 @@
     showToast('正在生成分享通道…');
     collectPayload(function(p){
       if (!p.o) p.o = [];
-      var code = encodePayload(p, 24000);
+      var code = encodePayload(p, SHARE_BUDGET);
       var url = base + '?c=' + code;
       try { history.replaceState(null, '', '?c=' + code); } catch (err){}
       try { localStorage.setItem('xmas_payload', code); } catch (err){}
       var dropped = p.o.some(function(it){ return it.dropped; });
-      var note = '这条链接自带你的全部设置，任何设备打开都是这一版。';
-      if (dropped) note += '照片太大，这条少带了几张。';
-      else if (url.length > 9000) note += '这条带了照片，链接偏长，介意就少挂几张照片。';
+      var note = '这条链接自带你的全部设置（照片也在里面），任何设备打开都是这一版。';
+      if (dropped) note += '照片挂太多了，这条只带了前面几张，少挂几张再存一次就全带上。';
+      else if (url.length > 12000) note += '照片多、链接偏长，发的时候整条复制过去就行。';
       openShareCard(url, note);
       copyText(url, '通道链接已复制，直接发给朋友就行');
     });
@@ -3704,7 +3754,6 @@
     if (!mode || mode === 'none') return;
     setMusicNote('点一下画面就开始播放');
     PENDING_MUSIC = PENDING_MUSIC || mode;
-    if (soundBtn) soundBtn.classList.add('attn');
     var done = false;
     var go = function(){
       if (done) return;
@@ -3713,7 +3762,6 @@
         document.removeEventListener(ev, go, true);
       });
       setMusic(PENDING_MUSIC || mode);
-      setTimeout(syncSoundBtn, 120);
     };
     /* iOS / 微信里 pointerdown 有时不算手势，touchstart 和 click 一起兜着 */
     ['pointerdown','touchstart','touchend','click','keydown'].forEach(function(ev){
@@ -3871,7 +3919,6 @@
     /* 拆信封这一下就是手势，音乐在这里直接起，最不容易被浏览器拦 */
     if (!synth.playing && PENDING_MUSIC && PENDING_MUSIC !== 'none'){
       setMusic(PENDING_MUSIC);
-      setTimeout(syncSoundBtn, 120);
     }
     envEl.classList.add('opening');
     envBtn.classList.add('open');
@@ -3969,7 +4016,6 @@
       envDone = true;
     }
     requestAnimationFrame(render);
-    if (typeof syncSoundBtn === 'function') syncSoundBtn();
   }
 
   var rt = 0;
