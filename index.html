@@ -2459,6 +2459,8 @@
     var S = treeScale();
     var cx = W / 2;
     var cy = treeCenterY(S);
+    /* 极轻的呼吸镜头：透视一直在微动，立体感更明显 */
+    cy += Math.sin(t * 0.31) * S * 0.012 + Math.sin(t * 0.13 + 1.7) * S * 0.007;
 
     /* 环绕开场：整棵树从侧面转回正面 */
     var spinOff = 0;
@@ -2481,6 +2483,28 @@
     } else {
       ctx.drawImage(bg, 0, 0, W, H);
     }
+
+    /* 树身后压一层深色，把树从背景里"拔"出来 */
+    var core = ctx.createRadialGradient(cx, cy - S * 0.05, 0, cx, cy - S * 0.05, S * 1.5);
+    core.addColorStop(0, 'rgba(0,0,0,.30)');
+    core.addColorStop(0.6, 'rgba(0,0,0,.12)');
+    core.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = core;
+    ctx.fillRect(0, 0, W, H);
+
+    /* 地面投影：树底下压一块扁圆暗影，立体感立起来 */
+    var gy = cy + S * 1.0;
+    var gsh = ctx.createRadialGradient(cx, gy, 0, cx, gy, S * 0.9);
+    gsh.addColorStop(0, 'rgba(0,0,0,.46)');
+    gsh.addColorStop(0.5, 'rgba(0,0,0,.22)');
+    gsh.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.save();
+    ctx.translate(cx, gy);
+    ctx.scale(1, 0.22);
+    ctx.translate(-cx, -gy);
+    ctx.fillStyle = gsh;
+    ctx.fillRect(cx - S * 1.05, gy - S * 1.05, S * 2.1, S * 2.1);
+    ctx.restore();
 
     /* 地面光晕 */
     ctx.globalCompositeOperation = 'lighter';
@@ -2646,13 +2670,20 @@
       per = CAM / (CAM - z);
       depth = (z / cfr.R + 1) * 0.5;
       var twinkle = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * p.tw + p.ph), 2);
-      var alpha = (0.28 + 0.72 * depth) * twinkle * p.a * ia;
-      var size = p.s * S * per * (0.55 + 0.65 * depth);
+      /* 立体感：越靠前越亮越大，越靠后越暗越小（体积感 + 空气透视） */
+      var vol = Math.pow(depth, 1.3);
+      var alpha = (0.16 + 0.84 * vol) * twinkle * p.a * ia;
+      var size = p.s * S * per * (0.40 + 0.95 * Math.pow(depth, 0.85));
       if (size < 0.6) continue;
       ctx.globalAlpha = Math.min(1, alpha);
       sx = cx + x * S * per;
       sy = cy - py0 * S * per;
       ctx.drawImage(sprites[p.ci], sx - size / 2, sy - size / 2, size, size);
+      /* 前侧的点带一圈柔光，像真的在发光 */
+      if (depth > 0.78 && (i % 3 === 0)){
+        ctx.globalAlpha = Math.min(0.5, alpha * 0.16);
+        ctx.drawImage(sprites[p.ci], sx - size * 1.15, sy - size * 1.15, size * 2.3, size * 2.3);
+      }
       /* 光门里飞出来的那一段带一点拖尾，看着像被吸出来 */
       if (imode === 'portal' && ip < 1 && (i % 2 === 0) && px0 !== undefined){
         var tdx = sx - portalSX, tdy = sy - portalSY;
