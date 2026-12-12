@@ -3557,7 +3557,8 @@
   }
 
   function shareLink(){
-    var base = (location.href.indexOf('/app/app_') > -1) ? location.href.split('#')[0] : SHARE_URL;
+    /* 链接跟着当前页面走：不管放在哪个域名下，生成的分享链接都是「这个页面本身」 */
+    var base = location.href.split('#')[0] || SHARE_URL;
     showToast('正在生成分享通道…');
     collectPayload(function(p){
       var code = encodePayload(p, 24000);
