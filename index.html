@@ -2554,7 +2554,7 @@
         var yy = 1 - 2 * u;
         var pp = CAM / (CAM - zz);
         var px = cx + x * S * pp;
-        var py = cy - yy * S * pp;
+        var py = cy - yy * S * pp + (zz / cfr.R) * S * 0.17;
         if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
       }
       ctx.stroke();
@@ -2569,7 +2569,7 @@
       oz = -oo.x * sa + oo.z * ca;
       oper = CAM / (CAM - oz);
       oo.sx = cx + ox * S * oper;
-      oo.sy = cy - oo.y * S * oper;
+      oo.sy = cy - oo.y * S * oper + (oz / cfr.R) * S * 0.17;
       oo.px = oo.s * S * oper;
       oo.swing = Math.sin(t * 1.2 + oo.ph) * 0.10;
       oo.depthZ = oz;
@@ -2675,9 +2675,15 @@
       var alpha = (0.16 + 0.84 * vol) * twinkle * p.a * ia;
       var size = p.s * S * per * (0.40 + 0.95 * Math.pow(depth, 0.85));
       if (size < 0.6) continue;
-      ctx.globalAlpha = Math.min(1, alpha);
+      /* 相机轻度俯视：远侧抬高、近侧压低，树底自然压成一个椭圆，锥体就立起来了 */
       sx = cx + x * S * per;
-      sy = cy - py0 * S * per;
+      sy = cy - py0 * S * per + (z / cfr.R) * S * 0.17;
+      /* 左前方打光：按表面朝向算明暗，树一转，亮面就跟着走，体积感最直接 */
+      var nxv = x / cfr.R, nzv = Math.max(-1, Math.min(1, z / cfr.R));
+      var lit = 0.72 + 0.34 * Math.max(0, nxv * -0.6 + nzv * 0.8);
+      lit *= 0.74 + 0.30 * (p.y * 0.5 + 0.5);   /* 越靠树顶越亮，根部偏暗 */
+      alpha *= lit;
+      ctx.globalAlpha = Math.min(1, alpha);
       ctx.drawImage(sprites[p.ci], sx - size / 2, sy - size / 2, size, size);
       /* 前侧的点带一圈柔光，像真的在发光 */
       if (depth > 0.78 && (i % 3 === 0)){
@@ -2691,6 +2697,17 @@
         ctx.globalAlpha = Math.min(1, alpha * 0.28);
         ctx.drawImage(sprites[p.ci], tgx - size * 0.95, tgy - size * 0.95, size * 1.9, size * 1.9);
       }
+    }
+
+    /* 树底与地面的接触环：树真正"站"在地面上 */
+    if (!cfr.solid && ip > 0.35){
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = hexA(state.theme.accent, 0.20 * Math.min(1, (ip - 0.35) * 2));
+      ctx.lineWidth = Math.max(1, S * 0.007);
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + S * 1.0 + S * 0.03, cfr.R * S * 1.02, cfr.R * S * 0.18, 0, 0, 6.2832);
+      ctx.stroke();
     }
 
     /* 树前侧的挂饰 */
