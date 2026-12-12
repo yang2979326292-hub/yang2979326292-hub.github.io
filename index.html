@@ -496,6 +496,18 @@
   .share-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:16px;}
   .share-actions .btn{flex:1 1 42%;padding:12px 8px;font-size:13.5px;}
   .share-tip{margin:14px 0 0;font-size:11.5px;line-height:1.65;color:rgba(244,247,245,.40);}
+  .sound-btn{
+    position:fixed;right:16px;bottom:104px;z-index:36;width:46px;height:46px;border-radius:50%;
+    border:1px solid rgba(255,255,255,.22);background:rgba(12,20,17,.55);
+    -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+    color:#f4f7f5;font-size:19px;line-height:1;display:flex;align-items:center;justify-content:center;
+    cursor:pointer;padding:0;transition:transform .18s ease, background .2s ease;
+  }
+  .sound-btn:hover{transform:scale(1.06);background:rgba(20,32,27,.72);}
+  .sound-btn[aria-pressed="true"]{box-shadow:0 0 0 1px rgba(214,181,110,.55),0 0 18px rgba(214,181,110,.28);}
+  .sound-btn.attn{animation:sndPulse 2.2s ease-in-out infinite;}
+  @keyframes sndPulse{0%,100%{box-shadow:0 0 0 0 rgba(214,181,110,.42);}55%{box-shadow:0 0 0 11px rgba(214,181,110,0);}}
+  @media (max-width:720px){ .sound-btn{width:42px;height:42px;font-size:17px;right:12px;bottom:94px;} }
 </style>
 </head>
 <body>
@@ -773,6 +785,8 @@
 </aside>
 
 <div class="toast" id="toast"></div>
+
+<button class="sound-btn" id="soundBtn" type="button" aria-pressed="false" aria-label="播放音乐">🔈</button>
 
 <div class="share" id="shareOverlay" aria-hidden="true">
   <div class="share-card">
@@ -3415,6 +3429,31 @@
     });
     var up = document.getElementById('musicUpload');
     if (up) up.setAttribute('aria-pressed', mode === 'file' ? 'true' : 'false');
+    if (mode !== 'none') PENDING_MUSIC = null;
+    if (typeof syncSoundBtn === 'function') syncSoundBtn();
+  }
+
+  /* 右下角音乐开关：对方设备被浏览器拦了自动播放，点一下就有声 */
+  var soundBtn = document.getElementById('soundBtn');
+  function syncSoundBtn(){
+    if (!soundBtn) return;
+    var on = (typeof synth !== 'undefined' && synth.playing) || (audioEl && audioEl.paused === false);
+    soundBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    soundBtn.textContent = on ? '🔊' : '🔈';
+    soundBtn.setAttribute('aria-label', on ? '关闭音乐' : '播放音乐');
+    if (on) soundBtn.classList.remove('attn');
+  }
+  if (soundBtn){
+    soundBtn.addEventListener('click', function(){
+      var on = (typeof synth !== 'undefined' && synth.playing) || (audioEl && audioEl.paused === false);
+      if (on){ setMusic('none'); }
+      else {
+        var pick = (state.music && state.music !== 'none') ? state.music
+                 : ((PENDING_MUSIC && PENDING_MUSIC !== 'none') ? PENDING_MUSIC : 'jingle');
+        setMusic(pick);
+      }
+      syncSoundBtn();
+    });
   }
 
   var musicChips = document.getElementById('musicChips');
@@ -3631,7 +3670,7 @@
     if (typeof p.dm === 'number') state.dim = p.dm;
     if (p.osh){ state.ornShape = p.osh; }
     if (typeof p.pw === 'number') state.pw = Math.max(0.3, Math.min(4, p.pw));
-    if (p.mu){ PENDING_MUSIC = p.mu; }
+    if (p.mu){ PENDING_MUSIC = (p.mu === 'file') ? 'jingle' : p.mu; }
     SHARED = p;
     return true;
   }
@@ -3664,11 +3703,22 @@
   function armMusic(mode){
     if (!mode || mode === 'none') return;
     setMusicNote('点一下画面就开始播放');
-    var once = function(){
-      document.removeEventListener('pointerdown', once);
+    PENDING_MUSIC = PENDING_MUSIC || mode;
+    if (soundBtn) soundBtn.classList.add('attn');
+    var done = false;
+    var go = function(){
+      if (done) return;
+      done = true;
+      ['pointerdown','touchstart','touchend','click','keydown'].forEach(function(ev){
+        document.removeEventListener(ev, go, true);
+      });
       setMusic(PENDING_MUSIC || mode);
+      setTimeout(syncSoundBtn, 120);
     };
-    document.addEventListener('pointerdown', once);
+    /* iOS / 微信里 pointerdown 有时不算手势，touchstart 和 click 一起兜着 */
+    ['pointerdown','touchstart','touchend','click','keydown'].forEach(function(ev){
+      document.addEventListener(ev, go, true);
+    });
   }
 
   function restoreOrns(list){
@@ -3818,6 +3868,11 @@
 
   function openEnvelope(){
     if (envDone) return;
+    /* 拆信封这一下就是手势，音乐在这里直接起，最不容易被浏览器拦 */
+    if (!synth.playing && PENDING_MUSIC && PENDING_MUSIC !== 'none'){
+      setMusic(PENDING_MUSIC);
+      setTimeout(syncSoundBtn, 120);
+    }
     envEl.classList.add('opening');
     envBtn.classList.add('open');
     setTimeout(function(){ envBtn.classList.add('rising'); }, 190);
@@ -3914,6 +3969,7 @@
       envDone = true;
     }
     requestAnimationFrame(render);
+    if (typeof syncSoundBtn === 'function') syncSoundBtn();
   }
 
   var rt = 0;
