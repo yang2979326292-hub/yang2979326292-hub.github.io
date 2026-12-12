@@ -493,8 +493,8 @@
     word-break:break-all;font-family:ui-monospace,Menlo,Consolas,monospace;
     -webkit-user-select:all;user-select:all;
   }
-  .share-actions{display:flex;gap:9px;margin-top:16px;}
-  .share-actions .btn{flex:1;padding:12px 8px;font-size:13.5px;}
+  .share-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:16px;}
+  .share-actions .btn{flex:1 1 42%;padding:12px 8px;font-size:13.5px;}
   .share-tip{margin:14px 0 0;font-size:11.5px;line-height:1.65;color:rgba(244,247,245,.40);}
 </style>
 </head>
@@ -781,6 +781,7 @@
     <div class="share-link" id="shareLinkText"></div>
     <div class="share-actions">
       <button class="btn primary" id="shareCopy" type="button">复制链接</button>
+      <button class="btn ghost" id="sharePreview" type="button">打开看看</button>
       <button class="btn ghost" id="shareSend" type="button">直接发出去</button>
       <button class="btn ghost" id="shareClose" type="button">关闭</button>
     </div>
@@ -3557,17 +3558,19 @@
   }
 
   function shareLink(){
-    /* 链接跟着当前页面走：不管放在哪个域名下，生成的分享链接都是「这个页面本身」 */
-    var base = location.href.split('#')[0] || SHARE_URL;
+    /* 链接跟着当前页面走；参数放 ? 后面——微信/短信/任何 App 转发都不会把 ? 这段弄丢 */
+    var base = location.href.split('#')[0].split('?')[0] || SHARE_URL;
     showToast('正在生成分享通道…');
     collectPayload(function(p){
+      if (!p.o) p.o = [];
       var code = encodePayload(p, 24000);
-      var url = base + '#c=' + code;
-      try { history.replaceState(null, '', '#c=' + code); } catch (err){}
+      var url = base + '?c=' + code;
+      try { history.replaceState(null, '', '?c=' + code); } catch (err){}
+      try { localStorage.setItem('xmas_payload', code); } catch (err){}
       var dropped = p.o.some(function(it){ return it.dropped; });
-      var note = '通道永久有效，随时能发；再存一次会生成新的一条，旧链接仍打开旧的那版。';
+      var note = '这条链接自带你的全部设置，任何设备打开都是这一版。';
       if (dropped) note += '照片太大，这条少带了几张。';
-      else if (url.length > 9000) note += '这条带了照片，链接偏长，微信里也能发，介意就少挂几张照片。';
+      else if (url.length > 9000) note += '这条带了照片，链接偏长，介意就少挂几张照片。';
       openShareCard(url, note);
       copyText(url, '通道链接已复制，直接发给朋友就行');
     });
@@ -3591,6 +3594,13 @@
     shareOverlay.setAttribute('aria-hidden', 'true');
   }
   document.getElementById('shareClose').addEventListener('click', closeShareCard);
+  var sharePreviewBtn = document.getElementById('sharePreview');
+  if (sharePreviewBtn){
+    sharePreviewBtn.addEventListener('click', function(){
+      if (!shareUrl) return;
+      try { window.open(shareUrl, '_blank'); } catch (err){ copyText(shareUrl, '复制好了，粘到浏览器打开看看'); }
+    });
+  }
   shareOverlay.addEventListener('click', function(e){
     if (e.target === shareOverlay) closeShareCard();
   });
@@ -3606,12 +3616,8 @@
     }
   });
 
-  function readHashState(){
-    var m = /[#&]c=([^&#]+)/.exec(location.hash || '');
-    if (!m) return null;
-    var p = null;
-    try { p = JSON.parse(b64d(m[1])); } catch (err){ return null; }
-    if (!p || p.v !== 1) return null;
+  function applyPayload(p){
+    if (!p || p.v !== 1) return false;
     if (typeof p.th === 'number' && THEMES[p.th]) state.theme = THEMES[p.th];
     if (p.tr && TREE[p.tr]) state.tree = p.tr;
     if (p.it){ state.intro = p.it; }
@@ -3627,7 +3633,17 @@
     if (typeof p.pw === 'number') state.pw = Math.max(0.3, Math.min(4, p.pw));
     if (p.mu){ PENDING_MUSIC = p.mu; }
     SHARED = p;
-    return p;
+    return true;
+  }
+
+  function readHashState(){
+    /* ?c= 和 #c= 都认，老链接照样能打开 */
+    var src = (location.search || '') + (location.hash || '');
+    var m = /[?&#]c=([^&#]+)/.exec(src);
+    if (!m) return null;
+    var p = null;
+    try { p = JSON.parse(b64d(m[1])); } catch (err){ return null; }
+    return applyPayload(p) ? p : null;
   }
 
   function syncChips(boxId, attr, val){
@@ -3875,6 +3891,14 @@
   /* ================= 启动 ================= */
   function boot(){
     var shared = readHashState();
+    if (!shared){
+      /* 链接参数万一被 App 吞掉，也别退回默认：本机上次保存的那版直接顶上 */
+      var cached = null;
+      try { cached = localStorage.getItem('xmas_payload'); } catch (err){}
+      if (cached){
+        try { var cp = JSON.parse(b64d(cached)); if (applyPayload(cp)) shared = cp; } catch (err){}
+      }
+    }
     resize();
     buildTree();
     buildSprites();
@@ -3904,6 +3928,22 @@
   window.addEventListener('orientationchange', function(){
     setTimeout(function(){ resize(); buildTree(); buildBgLayer(); }, 240);
   });
+
+  /* 微信等内置浏览器偶尔先把页面显示出来、后补上链接参数：补上时重读一次 */
+  function latePayloadSync(){
+    var src = (location.search || '') + (location.hash || '');
+    var m = /[?&#]c=([^&#]+)/.exec(src);
+    if (!m) return;
+    var applied = SHARED ? b64e(JSON.stringify(SHARED)) : '';
+    if (applied === m[1]) return;
+    try {
+      if (sessionStorage.getItem('xmas_resync') === m[1]) return;
+      sessionStorage.setItem('xmas_resync', m[1]);
+    } catch (err){ return; }
+    location.reload();
+  }
+  window.addEventListener('pageshow', function(e){ if (e.persisted) latePayloadSync(); });
+  window.addEventListener('hashchange', latePayloadSync);
 
   boot();
 })();
