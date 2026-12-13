@@ -508,6 +508,10 @@
   .plib-item.on::after{content:'已选';position:absolute;left:0;right:0;bottom:0;font-size:9px;line-height:13px;text-align:center;background:rgba(214,181,110,.9);color:#1b1409;font-weight:700;}
   .gesture-box{display:none;gap:12px;align-items:center;margin-top:12px;}
   .gesture-box.on{display:flex;}
+  @media(max-width:899px){
+    .gesture-box{gap:10px;}
+    .gesture-box video{position:absolute;left:-4px;bottom:-4px;width:2px;height:2px;opacity:.02;border:0;pointer-events:none;}
+  }
   .gesture-box video{
     width:96px;height:72px;object-fit:cover;border-radius:10px;flex:0 0 auto;
     transform:scaleX(-1);background:#000;border:1px solid rgba(255,255,255,.18);
@@ -523,6 +527,8 @@
   }
   .gesture-pill.on{display:inline-flex;}
   .gesture-pill i{width:7px;height:7px;border-radius:50%;background:#8fe3a8;box-shadow:0 0 8px #8fe3a8;}
+  .gesture-pill .g-bar{width:44px;height:3px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden;}
+  .gesture-pill .g-bar b{display:block;height:100%;width:0;background:linear-gradient(90deg,#8fe3a8,#d6b56e);transition:width .12s linear;}
   .gesture-hud{
     position:fixed;left:50%;bottom:34px;transform:translate(-50%,10px);z-index:37;
     display:flex;align-items:center;gap:9px;padding:10px 18px;border-radius:16px;
@@ -604,7 +610,7 @@
 
 <div class="note" id="note"></div>
 
-<div class="gesture-pill" id="gesturePill"><i></i><span>隔空控树中 · 点这里关闭</span></div>
+<div class="gesture-pill" id="gesturePill"><i></i><span>隔空控树中 · 点这里关闭</span><span class="g-bar"><b id="gBar"></b></span></div>
 <div class="gesture-hud" id="gestureHud"><i></i><span id="gestureHudTxt"></span><em id="gestureHudTip"></em></div>
 <button class="fab" id="openPanel">✦ 定制我的圣诞树</button>
 
@@ -706,10 +712,10 @@
     </div>
     <div class="range" style="margin-top:12px;">
       <span class="mini">细调</span>
-      <input id="inPt" type="range" min="30" max="400" value="100">
+      <input id="inPt" type="range" min="30" max="1000" value="100">
       <span class="val" id="ptVal">100%</span>
     </div>
-    <p class="tip-line" style="margin-top:8px;">点越多越像星空瀑布，手机太吃力会自动降一档</p>
+    <p class="tip-line" style="margin-top:8px;">想拉多密都行，上限放到 10 倍；手机太吃力会自动降一档</p>
   </div>
 
   <div class="field">
@@ -832,6 +838,7 @@
       <button class="chip" type="button" data-music="jingle">铃儿响叮当</button>
       <button class="chip" type="button" data-music="silent">平安夜</button>
       <button class="chip" type="button" data-music="dreamy">星夜絮语</button>
+      <button class="chip" type="button" data-music="seagull">海鸥</button>
       <button class="chip upload" type="button" id="musicUpload">＋ 上传音乐</button>
     </div>
     <div class="range" style="margin-top:14px;">
@@ -3217,7 +3224,9 @@
   }
 
   function applyPt(v, fromSlider){
-    v = Math.max(0.30, Math.min(4.0, v));
+    v = Math.max(0.30, Math.min(10.0, v));
+    /* 手机端内存和帧率都吃紧，超过 4 倍按 4 倍算 */
+    if (window.matchMedia && window.matchMedia('(pointer:coarse)').matches) v = Math.min(v, 4.0);
     state.pw = v;
     density = 1;
     perfTries = 0;
@@ -3750,7 +3759,7 @@
       ['G3',2],['B3',2],['D4',2],['F4',2]
     ]}
   };
-  var MUSIC_LABEL = { none:'未开启', jingle:'铃儿响叮当', silent:'平安夜', dreamy:'星夜絮语', file:'我的音乐' };
+  var MUSIC_LABEL = { none:'未开启', jingle:'铃儿响叮当', silent:'平安夜', dreamy:'星夜絮语', seagull:'海鸥 · 逃跑计划', file:'我的音乐' };
   var NOTE_SEMI = { C:0, D:2, E:4, F:5, G:7, A:9, B:11 };
 
   var audioCtx = null, masterGain = null, synthTimer = 0, synth = { playing:false, mode:'jingle', idx:0, next:0 };
@@ -3837,9 +3846,16 @@
 
   function setMusic(mode){
     state.music = mode;
-    if (audioEl && mode !== 'file'){ audioEl.pause(); }
+    if (audioEl && mode !== 'file' && mode !== 'seagull'){ audioEl.pause(); }
     if (mode === 'none'){ stopSynth(); }
-    else if (mode === 'file'){
+    else if (mode === 'seagull'){
+      stopSynth();
+      if (!audioEl){ audioEl = new Audio(); audioEl.loop = true; }
+      audioEl.src = HOST_TRACKS.seagull;
+      audioEl.volume = VOL;
+      audioEl.onerror = function(){ showToast('站点上还没有这首歌的文件，先上传一下'); };
+      audioEl.play().catch(function(){ showToast('浏览器拦了一下，再点一次就好'); });
+    } else if (mode === 'file'){
       stopSynth();
       if (!customUrl){ showToast('先上传一段音乐'); return; }
       if (!audioEl){ audioEl = new Audio(); audioEl.loop = true; }
@@ -3902,6 +3918,8 @@
 
   /* ================= 分享（动态页面） ================= */
   var SHARE_URL = 'https://bytedance.doubao.link/app/app_17kudkh314b';
+  /* 站内音乐：文件放在站点根目录的 audio/ 里 */
+  var HOST_TRACKS = { seagull: 'audio/seagull.mp3' };
 
   /* ---------- 专属链接：把这份定制编进网址 ---------- */
   var SHARED = null, PENDING_MUSIC = '';
@@ -4370,8 +4388,8 @@
     if (!gesture.on) return;
     gesture.raf = requestAnimationFrame(gestureLoop);
     var now = ts || performance.now();
-    /* 每 1/12 秒算一次，够跟手也不烧性能 */
-    if (now - gesture.lastT < 80) return;
+    /* 每秒算 15 次，够跟手也不烧性能 */
+    if (now - gesture.lastT < 66) return;
     gesture.lastT = now;
     var v = gestureVideo;
     if (!v || v.readyState < 2) return;
@@ -4393,34 +4411,37 @@
       for (var xx = 0; xx < gW; xx++){
         var i2 = row + xx * 4;
         var d = Math.abs(cur[i2] - prev[i2]) + Math.abs(cur[i2 + 1] - prev[i2 + 1]) + Math.abs(cur[i2 + 2] - prev[i2 + 2]);
-        if (d > 48){ sum += d; mx += xx * d; my += yy * d; if (d > 150) hot++; }
+        if (d > 26){ sum += d; mx += xx * d; my += yy * d; if (d > 70) hot++; }
       }
     }
 
-    if (sum > 9000 && mx > 0){
+    var gBar = document.getElementById('gBar');
+    if (gBar) gBar.style.width = Math.min(100, Math.round(sum / 600)) + '%';
+
+    if (sum > 10000 && mx > 0 && hot > 30){
       var cxg = mx / sum, cyg = my / sum;
       var coverAll = hot / (gW * gH);
 
       /* 只做三件事，互不抢：左右挥 = 转，摊手/握拳 = 散开/收拢，小幅快速 = 弹照片 */
       if (gesture.lastCx !== null){
         var dxg = (cxg - gesture.lastCx) / gW;      /* 画面是镜像的，方向取反 */
-        if (Math.abs(dxg) < 0.16){
+        if (Math.abs(dxg) < 0.6){
           /* 限速 + 平滑：单帧最多转 0.16 弧度，手抖不会把树甩飞 */
           gesture.vx = gesture.vx * 0.55 + dxg * 0.45;
-          var dR = Math.max(-0.16, Math.min(0.16, gesture.vx * 2.4));
+          var dR = Math.max(-0.22, Math.min(0.26, gesture.vx * 4.2));
           rot -= dR;
           inertia = Math.max(-2.2, Math.min(2.2, -gesture.vx * 1.8));
-          if (Math.abs(gesture.vx) > 0.03) gestureHudShow('rot', '左右挥 · 转动圣诞树', '');
+          if (Math.abs(gesture.vx) > 0.012) gestureHudShow('rot', '左右挥 · 转动圣诞树', '');
         }
       }
 
       /* 摊手散开 / 握拳收拢：带滞回和 1.2 秒锁，判一次就不再反复跳 */
       if (gesture.idle > 4 && now - gesture.lastShape > 1200){
-        if (coverAll > 0.15 && !scatterWant){
+        if (coverAll > 0.09 && !scatterWant){
           scatterWant = true;
           gesture.lastShape = now;
           gestureHudShow('open', '摊手 · 散成星云', '握拳就收拢回来');
-        } else if (coverAll > 0.004 && coverAll < 0.045 && scatterWant){
+        } else if (coverAll > 0.003 && coverAll < 0.06 && scatterWant){
           scatterWant = false;
           gesture.lastShape = now;
           gestureHudShow('fist', '握拳 · 收拢成树', '');
@@ -4428,7 +4449,7 @@
       }
 
       /* 捏指：手很小、很密、几乎不横移，而且要连中两帧才认，避免噪声误弹 */
-      var pinchLike = (coverAll > 0.004 && coverAll < 0.085 && sum > 22000 && Math.abs(gesture.vx) < 0.03 && (idleBefore > 4 || now - gesture.pinchT < 500));
+      var pinchLike = (coverAll > 0.004 && coverAll < 0.085 && sum > 26000 && Math.abs(gesture.vx) < 0.03 && (idleBefore > 4 || now - gesture.pinchT < 500));
       if (pinchLike) gesture.pinchT = now;
       gesture.pinchHits = pinchLike ? gesture.pinchHits + 1 : 0;
       if (gesture.pinchHits >= 2 && gesture.frames > 60 && now - gesture.lastPinch > 5000){
