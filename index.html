@@ -760,6 +760,10 @@
       <button class="chip" type="button" data-intro="nova">星爆</button>
       <button class="chip" type="button" data-intro="ribbon">光带缠绕</button>
       <button class="chip" type="button" data-intro="confetti">礼花喷射</button>
+      <button class="chip" type="button" data-intro="core">恒星诞生</button>
+      <button class="chip" type="button" data-intro="rings">星轨环升</button>
+      <button class="chip" type="button" data-intro="stream">流光汇聚</button>
+      <button class="chip" type="button" data-intro="flare">星芒绽放</button>
       <button class="chip" type="button" data-intro="none">关闭</button>
     </div>
   </div>
@@ -2112,7 +2116,8 @@
   /* 开场动画 */
   var INTRO_DUR = { none: 0, fade: 1.5, grow: 2.2, snow: 2.4, gather: 2.0, spin: 2.3,
                     blast: 1.8, sweep: 2.3, thunder: 2.6, cascade: 2.2, orbit: 2.4, portal: 2.6,
-                    freeze: 2.6, gift: 2.8, nova: 2.7, ribbon: 2.6, confetti: 2.7 };
+                    freeze: 2.6, gift: 2.8, nova: 2.7, ribbon: 2.6, confetti: 2.7,
+                    core: 3.0, rings: 2.9, stream: 2.8, flare: 2.6 };
   var intro = { active: true, t0: performance.now(), p: 0, dur: INTRO_DUR[state.intro], mode: state.intro };
 
   function replayIntro(){
@@ -2840,6 +2845,84 @@
     /* 烟花（在树后面炸开） */
     drawFireworks();
 
+    /* 恒星核 + 旋转轨道 */
+    if (imode === 'core' && ip < 1){
+      var cg = 1 - ip;
+      var coreR = S * (0.07 + 0.05 * Math.sin(t * 6));
+      ctx.globalCompositeOperation = 'lighter';
+      var cgrd = ctx.createRadialGradient(cx, cy - S * 0.02, 0, cx, cy - S * 0.02, coreR * 6);
+      cgrd.addColorStop(0, 'rgba(255,255,245,' + (0.85 * cg) + ')');
+      cgrd.addColorStop(0.25, hexA(state.theme.accent, 0.45 * cg));
+      cgrd.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = cgrd;
+      ctx.beginPath();
+      ctx.arc(cx, cy - S * 0.02, coreR * 6, 0, 6.2832);
+      ctx.fill();
+      for (var ri = 0; ri < 3; ri++){
+        var rr3 = S * (0.22 + ri * 0.16) * (1 + ip * 0.4);
+        var tilt = 0.26 + ri * 0.09;
+        ctx.save();
+        ctx.translate(cx, cy - S * 0.02);
+        ctx.rotate(t * (0.9 + ri * 0.35) + ri);
+        ctx.scale(1, tilt);
+        ctx.globalAlpha = (0.5 - ri * 0.10) * cg;
+        ctx.strokeStyle = hexA(state.theme.accent, 0.9);
+        ctx.lineWidth = Math.max(1, S * 0.006);
+        ctx.beginPath();
+        ctx.arc(0, 0, rr3, 0, 6.2832);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    /* 上升的星轨环 */
+    if (imode === 'rings' && ip < 1){
+      ctx.globalCompositeOperation = 'lighter';
+      for (var qi = 0; qi < 3; qi++){
+        var qp = (ip + qi * 0.22) % 1;
+        var qy = cy + S * (1.02 - qp * 2.1);
+        var qR = S * (0.16 + qp * 0.92);
+        ctx.save();
+        ctx.translate(cx, qy);
+        ctx.scale(1, 0.24);
+        ctx.globalAlpha = 0.30 * (1 - qp * 0.55);
+        ctx.strokeStyle = hexA(state.theme.accent, 0.85);
+        ctx.lineWidth = Math.max(1, S * 0.010);
+        ctx.beginPath();
+        ctx.arc(0, 0, qR, 0, 6.2832);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    /* 顶点星芒 */
+    if (imode === 'flare' && ip < 0.65){
+      var fa = 1 - ip / 0.65;
+      var ay0 = cy - S * 1.0;
+      ctx.globalCompositeOperation = 'lighter';
+      var stg = ctx.createRadialGradient(cx, ay0, 0, cx, ay0, S * 0.55 * (0.5 + ip));
+      stg.addColorStop(0, 'rgba(255,255,250,' + (0.8 * fa) + ')');
+      stg.addColorStop(0.3, hexA(state.theme.accent, 0.35 * fa));
+      stg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = stg;
+      ctx.beginPath();
+      ctx.arc(cx, ay0, S * 0.55 * (0.5 + ip), 0, 6.2832);
+      ctx.fill();
+      ctx.strokeStyle = hexA(state.theme.accent, 0.55 * fa);
+      ctx.lineWidth = Math.max(1, S * 0.006);
+      for (var bi = 0; bi < 8; bi++){
+        var ba = bi * Math.PI / 4 + t * 0.3;
+        var bl = S * (0.35 + ip * 1.15);
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(ba) * S * 0.05, ay0 + Math.sin(ba) * S * 0.05);
+        ctx.lineTo(cx + Math.cos(ba) * bl, ay0 + Math.sin(ba) * bl);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
     /* 冲击波：开场那一圈扩散的光环 */
     if ((imode === 'blast' || imode === 'nova' || imode === 'confetti') && ip < 0.8){
       var bw = ip / 0.8;
@@ -3029,6 +3112,45 @@
             pz0 = bxx * sv + bzz * cw;
             py0 = oyp + (p.y - oyp) * kk + Math.sin(kk * 3.1416) * 0.34;
             ia = Math.min(1, e * 2.6);
+          } else if (imode === 'core'){
+            /* 恒星诞生：先绕着一颗亮核高速旋转，再被甩开落到锥面上 */
+            var ck2 = Math.pow(ee, 1.15);
+            var ca0 = p.ph * 6.2832 + (1 - ck2) * 8.4;
+            var cr0 = 0.17 + (1 - ck2) * 0.10;
+            var ccx = Math.cos(ca0) * cr0, ccz = Math.sin(ca0) * cr0;
+            px0 = ccx * (1 - ck2) + p.x * ck2;
+            pz0 = ccz * (1 - ck2) + p.z * ck2;
+            py0 = 0.06 * (1 - ck2) + p.y * ck2;
+            ia = Math.min(1, Math.pow(e, 0.62) * 1.9);
+          } else if (imode === 'rings'){
+            /* 星轨环升：一道光环从树底升到树顶，扫到哪里点就从环边上归位 */
+            var waveY = -1.24 + 2.62 * e;
+            if (p.y > waveY) continue;
+            var dvy = Math.min(1, (waveY - p.y) * 3.2);
+            var rk2 = 1 + (1 - dvy) * 1.7;
+            px0 = p.x * rk2;
+            pz0 = p.z * rk2;
+            py0 = p.y - (1 - dvy) * 0.14;
+            ia = Math.min(1, 0.25 + dvy * 1.5);
+          } else if (imode === 'stream'){
+            /* 流光汇聚：两束光流从画面两上角斜掠下来，汇进树的锥面 */
+            var sk2 = Math.pow(ee, 1.05);
+            var sgn2 = p.x >= 0 ? 1 : -1;
+            var sx0 = sgn2 * 1.55, sy0 = 1.34, sz0 = Math.sin(p.ph * 5.3) * 0.55;
+            var mk = 1 - sk2;
+            var bx2 = mk * mk * sx0 + 2 * mk * sk2 * sgn2 * 1.02 + sk2 * sk2 * p.x;
+            var by2 = mk * mk * sy0 + 2 * mk * sk2 * 0.10 + sk2 * sk2 * p.y;
+            var bz2 = mk * sz0 + sk2 * p.z;
+            px0 = bx2; py0 = by2; pz0 = bz2;
+            ia = Math.min(1, e * 2.1);
+          } else if (imode === 'flare'){
+            /* 星芒绽放：顶点炸出一圈星芒，粒子沿光剑方向射出去再落成树 */
+            var fk2 = Math.pow(ee, 0.9);
+            var bulge = Math.sin(Math.PI * fk2) * 0.95;
+            px0 = p.x * (fk2 + bulge);
+            pz0 = p.z * (fk2 + bulge);
+            py0 = 1.02 + (p.y - 1.02) * (fk2 + bulge * 0.7);
+            ia = Math.min(1, Math.pow(e, 0.55) * 2.0);
           } else {
             ia = ee;
           }
@@ -3426,6 +3548,7 @@
 
   var introChips = document.getElementById('introChips');
   var INTRO_LABEL = { grow:'生长', snow:'落雪', gather:'聚拢', spin:'旋入', fade:'淡入', none:'关闭',
+                      core:'恒星诞生', rings:'星轨环升', stream:'流光汇聚', flare:'星芒绽放',
                       blast:'冲击', sweep:'扫描', thunder:'雷闪', cascade:'光瀑', orbit:'环绕', portal:'光门汇聚',
                       freeze:'冰晶凝结', gift:'礼盒开启', nova:'星爆', ribbon:'光带缠绕', confetti:'礼花喷射' };
   Array.prototype.forEach.call(introChips.children, function(el){
