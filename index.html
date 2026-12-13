@@ -506,6 +506,23 @@
   .plib-item img{width:100%;height:100%;object-fit:cover;display:block;}
   .plib-item.on{border-color:rgba(214,181,110,.95);box-shadow:0 0 0 2px rgba(214,181,110,.35),0 0 16px rgba(214,181,110,.35);transform:translateY(-2px);}
   .plib-item.on::after{content:'已选';position:absolute;left:0;right:0;bottom:0;font-size:9px;line-height:13px;text-align:center;background:rgba(214,181,110,.9);color:#1b1409;font-weight:700;}
+  .gesture-box{display:none;gap:12px;align-items:center;margin-top:12px;}
+  .gesture-box.on{display:flex;}
+  .gesture-box video{
+    width:96px;height:72px;object-fit:cover;border-radius:10px;flex:0 0 auto;
+    transform:scaleX(-1);background:#000;border:1px solid rgba(255,255,255,.18);
+  }
+  .gesture-msg{display:flex;flex-direction:column;gap:4px;font-size:12px;line-height:1.5;color:rgba(244,247,245,.72);}
+  .gesture-msg b{font-size:12.5px;color:#f4f7f5;}
+  .gesture-msg .gesture-tip{font-size:11px;color:rgba(244,247,245,.42);}
+  .gesture-pill{
+    position:fixed;left:16px;top:16px;z-index:36;display:none;align-items:center;gap:8px;
+    padding:7px 12px;border-radius:999px;border:1px solid rgba(214,181,110,.5);
+    background:rgba(12,20,17,.62);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+    color:#f4f7f5;font-size:12px;cursor:pointer;
+  }
+  .gesture-pill.on{display:inline-flex;}
+  .gesture-pill i{width:7px;height:7px;border-radius:50%;background:#8fe3a8;box-shadow:0 0 8px #8fe3a8;}
 </style>
 </head>
 <body>
@@ -547,6 +564,7 @@
 
 <div class="note" id="note"></div>
 
+<div class="gesture-pill" id="gesturePill"><i></i><span>隔空控树中 · 点这里关闭</span></div>
 <button class="fab" id="openPanel">✦ 定制我的圣诞树</button>
 
 <div class="scrim" id="scrim"></div>
@@ -767,6 +785,22 @@
       <span class="mini">音量</span>
       <input id="inVol" type="range" min="0" max="100" value="55">
       <span class="val" id="volVal">55%</span>
+    </div>
+  </div>
+
+  <div class="field">
+    <label>隔空手势控树 <span class="label-note" id="gestureNote">未开启</span></label>
+    <div class="chips" id="gestureChips">
+      <button class="chip" type="button" data-gesture="off" aria-pressed="true">关闭</button>
+      <button class="chip" type="button" data-gesture="on">开启摄像头</button>
+    </div>
+    <div class="gesture-box" id="gestureBox" aria-hidden="true">
+      <video id="gestureVideo" playsinline muted></video>
+      <div class="gesture-msg">
+        <b>手掌对着镜头左右挥</b>
+        <span>树会跟着你转；快速往前推一下，放一发烟花。</span>
+        <span class="gesture-tip">画面只在本机识别，不上传、不录制。</span>
+      </div>
     </div>
   </div>
 
@@ -3946,6 +3980,131 @@
   }
 
   document.getElementById('btnShare').addEventListener('click', shareLink);
+
+  /* ================= 隔空手势控树（本机摄像头动作识别，不联网、不用模型） ================= */
+  var gestureChips = document.getElementById('gestureChips');
+  var gestureBox = document.getElementById('gestureBox');
+  var gestureVideo = document.getElementById('gestureVideo');
+  var gestureNote = document.getElementById('gestureNote');
+  var gesturePill = document.getElementById('gesturePill');
+  var gesture = { on: false, stream: null, raf: 0, prev: null, lastCx: null, idle: 0, lastBurst: 0, lastT: 0 };
+  var gW = 72, gH = 54;
+  var gCan = document.createElement('canvas');
+  gCan.width = gW; gCan.height = gH;
+  var gCtx = gCan.getContext('2d', { willReadFrequently: true });
+
+  function syncGestureChips(v){
+    if (!gestureChips) return;
+    Array.prototype.forEach.call(gestureChips.children, function(c){
+      c.setAttribute('aria-pressed', c.getAttribute('data-gesture') === v ? 'true' : 'false');
+    });
+  }
+
+  function gestureStop(){
+    gesture.on = false;
+    if (gesture.raf){ cancelAnimationFrame(gesture.raf); gesture.raf = 0; }
+    if (gesture.stream){
+      try { gesture.stream.getTracks().forEach(function(tk){ tk.stop(); }); } catch (err){}
+      gesture.stream = null;
+    }
+    if (gestureVideo) gestureVideo.srcObject = null;
+    gesture.prev = null; gesture.lastCx = null;
+    if (gestureBox) gestureBox.classList.remove('on');
+    if (gesturePill) gesturePill.classList.remove('on');
+    if (gestureNote) gestureNote.textContent = '未开启';
+    syncGestureChips('off');
+  }
+
+  function gestureStart(){
+    if (gesture.on) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      showToast('这台浏览器不支持摄像头，可以直接拖动树');
+      return;
+    }
+    showToast('正在打开摄像头…');
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 320, height: 240 }, audio: false })
+      .then(function(stream){
+        gesture.stream = stream;
+        gestureVideo.srcObject = stream;
+        try { gestureVideo.play(); } catch (err){}
+        gesture.on = true;
+        gesture.prev = null; gesture.lastCx = null;
+        gestureBox.classList.add('on');
+        gestureBox.setAttribute('aria-hidden', 'false');
+        if (gestureNote) gestureNote.textContent = '已开启 · 左右挥手';
+        if (gesturePill) gesturePill.classList.add('on');
+        syncGestureChips('on');
+        showToast('手掌对着镜头左右挥，树会跟着转');
+        gestureLoop();
+      })
+      .catch(function(err){
+        showToast('摄像头没打开（' + ((err && err.name) || '未授权') + '），仍可以拖动树');
+        syncGestureChips('off');
+      });
+  }
+
+  function gestureLoop(ts){
+    if (!gesture.on) return;
+    gesture.raf = requestAnimationFrame(gestureLoop);
+    var now = ts || performance.now();
+    /* 每 1/12 秒算一次，够跟手也不烧性能 */
+    if (now - gesture.lastT < 80) return;
+    gesture.lastT = now;
+    var v = gestureVideo;
+    if (!v || v.readyState < 2) return;
+    try { gCtx.drawImage(v, 0, 0, gW, gH); } catch (err){ return; }
+    var cur;
+    try { cur = gCtx.getImageData(0, 0, gW, gH).data; } catch (err){ return; }
+    var prev = gesture.prev;
+    gesture.prev = cur;
+    if (!prev) return;
+
+    /* 逐像素比亮度差，取运动区域的水平重心 */
+    var sum = 0, mx = 0, hot = 0;
+    for (var yy = 0; yy < gH; yy++){
+      var row = yy * gW * 4;
+      for (var xx = 0; xx < gW; xx++){
+        var i2 = row + xx * 4;
+        var d = Math.abs(cur[i2] - prev[i2]) + Math.abs(cur[i2 + 1] - prev[i2 + 1]) + Math.abs(cur[i2 + 2] - prev[i2 + 2]);
+        if (d > 48){ sum += d; mx += xx * d; if (d > 150) hot++; }
+      }
+    }
+    if (sum > 9000 && mx > 0){
+      var cxg = mx / sum;
+      if (gesture.lastCx !== null){
+        var dxg = (cxg - gesture.lastCx) / gW;      /* 画面是镜像的，方向取反 */
+        if (Math.abs(dxg) < 0.26){
+          rot -= dxg * 3.4;
+          inertia = Math.max(-2.6, Math.min(2.6, -dxg * 2.2));
+        }
+      }
+      gesture.lastCx = cxg;
+      gesture.idle = 0;
+    } else {
+      gesture.lastCx = null;
+      gesture.idle += 1;
+      if (gesture.idle > 1) inertia *= 0.72;
+    }
+
+    /* 猛地往前一推：整幅画面突然大面积动 → 放一发烟花 */
+    if (hot > gW * gH * 0.14 && now - gesture.lastBurst > 1500){
+      gesture.lastBurst = now;
+      fwVolley(1, 0);
+    }
+  }
+
+  if (gestureChips){
+    Array.prototype.forEach.call(gestureChips.children, function(el){
+      el.addEventListener('click', function(){
+        var v = el.getAttribute('data-gesture');
+        if (v === 'on') gestureStart(); else gestureStop();
+      });
+    });
+  }
+  if (gesturePill) gesturePill.addEventListener('click', gestureStop);
+  document.addEventListener('visibilitychange', function(){
+    if (document.hidden && gesture.on) gestureStop();
+  });
 
   /* ================= 信封开场 ================= */
   var envEl = document.getElementById('env');
