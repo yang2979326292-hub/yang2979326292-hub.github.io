@@ -242,6 +242,20 @@
           </div>
         </div>
       </div>
+      <div class="opt-row" style="margin-top:20px">
+        <div class="opt-group" style="flex:1 1 100%">
+          <span class="lbl"><span>AI 文案模型（DeepSeek，可选接入）</span></span>
+          <div class="voice-row">
+            <input type="password" id="dsKey" placeholder="粘贴 DeepSeek API Key（sk-…），留空则用本地模板">
+            <select id="dsModel">
+              <option value="deepseek-flash">deepseek-flash（快速·省额度）</option>
+              <option value="deepseek-v4-pro">deepseek-v4-pro（文案更强）</option>
+            </select>
+            <label class="toggle"><input type="checkbox" id="dsAiOn" checked><span>生成时优先调用 AI</span></label>
+          </div>
+          <p class="hint" style="margin-top:8px;color:var(--muted);font-size:13px;line-height:1.6">Key 仅保存在本机浏览器 localStorage，不经过我方服务器；在公开网页里直接暴露 Key 有被盗刷风险，正式上线应改为后端服务代理中转（Key 存在后端）。未填 Key、关闭开关或调用失败时，自动回退到本地模板脚本。DeepSeek 只负责文案/分镜台词，不负责数字人口型与成片配音。</p>
+        </div>
+      </div>
       <button class="btn btn-primary" id="btnGenerate"><span>✨ 生成口播脚本并创建视频任务</span></button>
       <div class="note"><span>说明：配音试听调用浏览器系统语音，仅用于预览，不会录入成片；成片配音需接入 TTS 语音合成模型。曲库为免版权占位条目，接入授权音频源后可播放；本地上传的音乐会在合成时循环压低音量混入视频音轨。数字人对口型真人出镜仍需对接后端数字人 / 文生视频模型。</span></div>
     </div>
