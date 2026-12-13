@@ -80,6 +80,8 @@ const store = {
   voice: {enabled:true, voice:'', rate:1},
   bgmTrack: null,
   bgmFile: null,
+  dsKey: (()=>{ try{ return localStorage.getItem('daihuo_ds_key')||''; }catch(e){ return ''; } })(),
+  dsModel: (()=>{ try{ return localStorage.getItem('daihuo_ds_model')||'deepseek-flash'; }catch(e){ return 'deepseek-flash'; } })(),
   script: null,
   tasks: []
 };
@@ -362,6 +364,15 @@ function bindGenOpts(){
     const f=e.target.files[0]; if(!f) return;
     store.bgmFile=f; store.bgmTrack=null; renderBgm(); renderBgmChip(); e.target.value='';
   };
+
+  // DeepSeek 配置（Key 仅存本机浏览器）
+  const dsKeyEl=$('dsKey'), dsModelEl=$('dsModel'), dsOnEl=$('dsAiOn');
+  dsKeyEl.value=store.dsKey;
+  dsModelEl.value=store.dsModel;
+  dsOnEl.checked=(()=>{ try{ return localStorage.getItem('daihuo_ds_on')!=='0'; }catch(e){ return true; } })();
+  dsKeyEl.oninput=()=>{ store.dsKey=dsKeyEl.value.trim(); try{ localStorage.setItem('daihuo_ds_key',store.dsKey); }catch(e){} };
+  dsModelEl.onchange=()=>{ store.dsModel=dsModelEl.value; try{ localStorage.setItem('daihuo_ds_model',store.dsModel); }catch(e){} };
+  dsOnEl.onchange=()=>{ try{ localStorage.setItem('daihuo_ds_on',dsOnEl.checked?'1':'0'); }catch(e){} };
 }
 
 function loadVoices(){
@@ -486,6 +497,108 @@ function buildScript(){
   store.pickedWords.forEach(p=>tags.push('#'+p.word.replace(/[^\u4e00-\u9fa5a-zA-Z0-9]/g,'')));
 
   return {titles, scriptText, shots, tags, name, personaName};
+}
+
+/* ==================== DeepSeek AI 文案 ==================== */
+function dsAiEnabled(){ const el=$('dsAiOn'); return el?el.checked:true; }
+
+function dsBuildPrompt(){
+  const info=store.info;
+  const selling=[...store.selling,...store.customSell];
+  const words=store.pickedWords.map(p=>`[${p.scene}]${p.word}`).join('、')||'（未选推广词，可自行发挥热门本地生活话术）';
+  const tpl=store.template==='self'
+    ? '店主自播贴片风：店主面对镜头逐段介绍，节奏稳、信息密'
+    : '达人探店 vlog 风：开场达人/双人出镜，有互动对话，穿插门头、菜品特写与环境空镜，结尾达人收口';
+  const personaName=store.persona.name||'今天的带货达人';
+  const p2Name=store.persona2.name||'搭档';
+  const p2Role=store.persona2.role||'搭档店员';
+  const shotCount=store.duration>=60?'10–12':store.duration>=30?'7–8':'5–6';
+  const system='你是抖音本地生活带货短视频的资深编导。根据用户给的门店信息、卖点和推广词，产出一条竖屏口播短视频脚本。必须只输出合法 JSON（json_object），不要输出任何解释、标题前缀或 markdown 代码块。';
+  const user=`请基于以下信息写脚本：
+- 门店名称：${info.name||'（未填）'}
+- 品类：${info.category}
+- 招牌产品：${info.product||'（未填）'}
+- 套餐/优惠：${info.offer||'（未填）'}
+- 目标人群：${info.audience||'（未填）'}
+- 门店地址：${info.address||'（未填）'}
+- 卖点：${selling.join('、')||'（未填）'}
+- 选用推广词：${words}
+- 成片模板：${tpl}
+- 时长：${store.duration} 秒，分镜 ${shotCount} 个
+- 达人称呼：${personaName}；搭档：${p2Name}（${p2Role}）
+- 语气：${store.persona.tone||'热情活泼'}
+
+输出 JSON 结构（字段名保持不变）：
+{
+  "titles": ["3 条带钩子和门店名的短视频标题，每条 20 字内"],
+  "shots": [
+    {"scene":"分镜小标题","role":"person|duo|material|still","line":"该镜口播台词；无台词镜头留空字符串","tag":{"pos":"top|right|bottom|cta","text":"贴片主文字","sub":"贴片副标题，可空"}}
+  ],
+  "tags": ["5–8 个话题标签，带 #"]
+}
+
+硬性要求：
+1. role 仅限 person（达人出镜口播）、duo（双人对话）、material（门店/菜品素材图）、still（环境空镜）。
+2. line 用口语化短句，单镜不超过 35 字；duo 镜的 line 只写当前出镜人台词，禁止在一句里塞进两个人的称呼和对白。
+3. 结尾镜 role 用 person，tag.pos 用 cta，文字放优惠/到店钩子。
+4. tag 可选；没有贴片就写 tag:null。
+5. 台词自然有带货感，可合理使用给定推广词，但不要编造不存在的价格、奖项或资质。`;
+  return {system,user};
+}
+
+function dsMapResult(obj){
+  const info=store.info;
+  const name=info.name||'这家宝藏门店';
+  const personaName=store.persona.name||'今天的带货达人';
+  const roles=['person','duo','material','still'];
+  const poses=['top','right','bottom','cta'];
+  const rawShots=Array.isArray(obj.shots)?obj.shots:[];
+  let matSeq=0;
+  const shots=rawShots.map(s=>{
+    const role=roles.includes(s.role)?s.role:'material';
+    const matIdx=(role==='material'||role==='still')?matSeq++%4:-1;
+    let tag=null;
+    if(s.tag&&typeof s.tag==='object'&&poses.includes(s.tag.pos)){
+      tag={pos:s.tag.pos, text:String(s.tag.text||'').slice(0,18), sub:String(s.tag.sub||'').slice(0,24)};
+    }
+    return {role, scene:String(s.scene||'分镜').slice(0,12), matIdx, tag, line:String(s.line||'').trim()};
+  });
+  if(!shots.length) throw new Error('AI 返回的分镜为空');
+  const scriptText=shots.map(s=>`【${s.scene}】${s.line||'（无口播，BGM 垫氛围）'}`).join('\n');
+  const titles=(Array.isArray(obj.titles)?obj.titles:[]).map(t=>String(t).trim()).filter(Boolean).slice(0,3);
+  if(!titles.length) titles.push(`${name}｜${info.product||'招牌好店'}`);
+  const tags=(Array.isArray(obj.tags)?obj.tags:[]).map(t=>String(t).trim()).filter(Boolean).slice(0,8);
+  if(!tags.length) tags=[`#${info.category}`,`#${name.replace(/\s+/g,'')}`,'#本地生活','#探店'];
+  return {titles, scriptText, shots, tags, name, personaName};
+}
+
+async function callDeepSeek(){
+  const {system,user}=dsBuildPrompt();
+  const resp=await fetch('https://api.deepseek.com/chat/completions',{
+    method:'POST',
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+store.dsKey},
+    body:JSON.stringify({
+      model:store.dsModel,
+      messages:[{role:'system',content:system},{role:'user',content:user}],
+      response_format:{type:'json_object'},
+      thinking:{type:'disabled'},
+      stream:false,
+      temperature:0.8,
+      max_tokens:1600
+    })
+  });
+  if(!resp.ok){ throw new Error('DeepSeek 返回 HTTP '+resp.status); }
+  const data=await resp.json();
+  const content=data?.choices?.[0]?.message?.content||'';
+  if(!content.trim()) throw new Error('AI 返回内容为空，可重试');
+  let parsed;
+  try{ parsed=JSON.parse(content); }
+  catch(e){
+    const m=content.match(/\{[\s\S]*\}/);
+    if(!m) throw new Error('AI 返回不是合法 JSON');
+    parsed=JSON.parse(m[0]);
+  }
+  return dsMapResult(parsed);
 }
 
 function renderResult(){
@@ -780,7 +893,7 @@ function fallbackCopy(text){
 function downloadScript(r){
   const tplLabel=TEMPLATES.find(t=>t.id===store.template)?.label||'达人探店 vlog';
   const lines=[
-    `门店：${store.info.name||'未命名'}`,'品类：'+store.info.category,
+    `门店：${store.info.name||'未命名'}`,`品类：${store.info.category}`,
     `带货人：${store.persona.name||'未命名'}（${store.persona.role} · ${store.persona.tone}）`,
     ...(store.persona2.name?[`搭档：${store.persona2.name}（${store.persona2.role}）`]:[]),
     `成片模板：${tplLabel}｜成片模式：${store.mode}｜时长：${store.duration}s`,
@@ -1078,11 +1191,27 @@ $('toStep3').onclick=()=>{
 };
 $('backTo2').onclick=()=>goStep(2);
 $('toStep4').onclick=()=>goStep(4);
-$('btnGenerate').onclick=()=>{
+$('btnGenerate').onclick=async()=>{
   if(!store.info.name.trim()){ toast('请先回到第一步填写门店名称'); goStep(1); return; }
-  store.script=buildScript();
+  const btn=$('btnGenerate'); const original=btn.innerHTML;
+  const useAi=dsAiEnabled()&&store.dsKey;
+  if(useAi){
+    btn.disabled=true; btn.innerHTML='<span>⏳ 正在调用 DeepSeek 生成脚本…</span>';
+    try{
+      store.script=await callDeepSeek();
+      toast('已用 DeepSeek 生成 AI 脚本，可创建视频任务');
+    }catch(err){
+      console.error(err);
+      store.script=buildScript();
+      toast('AI 调用失败（'+(err.message||'网络错误')+'），已回退本地模板脚本');
+    }finally{
+      btn.disabled=false; btn.innerHTML=original;
+    }
+  }else{
+    store.script=buildScript();
+    toast(store.dsKey?'已生成本地模板脚本（AI 开关未开启）':'已生成本地模板脚本；填入 DeepSeek Key 可切换 AI 文案');
+  }
   renderResult();
-  toast('口播脚本已生成，可创建视频任务');
   $('resultArea').scrollIntoView({behavior:'smooth',block:'start'});
 };
 document.querySelectorAll('#topNav button').forEach(b=>{
