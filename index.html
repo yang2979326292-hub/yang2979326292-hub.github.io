@@ -2787,6 +2787,13 @@
       oper = CAM / (CAM - oz);
       oo.sx = cx + ox * S * oper;
       oo.sy = cy - oo.y * S * oper + (oz / cfr.R) * S * camPitch;
+      /* 摊手散开时，照片和挂饰跟着粒子一起往外飞，铺到整个屏幕 */
+      if (spread > 0.001){
+        var osk = 1 + spread * 1.95;
+        var wob = spread * 0.16;
+        oo.sx = cx + (oo.sx - cx) * osk + Math.sin(t * 0.8 + oo.ph) * W * wob;
+        oo.sy = cy + (oo.sy - cy) * osk + Math.cos(t * 0.65 + oo.ph * 1.7) * H * wob;
+      }
       oo.px = oo.s * S * oper;
       oo.swing = Math.sin(t * 1.2 + oo.ph) * 0.10;
       oo.depthZ = oz;
@@ -2928,7 +2935,7 @@
 
       /* 手势一挥散开：点沿径向炸成一团星云，再慢慢收回树形 */
       if (spread > 0.001){
-        var sk = 1 + spread * 1.45;
+        var sk = 1 + spread * 1.95;
         px0 = px0 * sk + Math.sin(t * 0.85 + p.ph * 6.283) * spread * 0.30;
         pz0 = pz0 * sk + Math.cos(t * 0.62 + p.ph * 5.117) * spread * 0.30;
         py0 = py0 * sk + Math.sin(t * 0.5 + p.ph * 3.14) * spread * 0.16;
@@ -3753,7 +3760,7 @@
       var f = picked[i++];
       var fr = new FileReader();
       fr.onload = function(){
-        shrinkImage(fr.result, 340, 0.75, function(small){
+        shrinkImage(fr.result, 560, 0.82, function(small){
           if (!small){ next(); return; }
           var im = new Image();
           im.onload = function(){
@@ -4050,8 +4057,8 @@
       p.o.push(it);
       if (isPhoto && o.im && o.im.src) jobs.push({ it: it, src: o.im.src });
     });
-    /* 照片要塞进链接里：先按 240px 高清塞，超长了才逐级压 */
-    var stages = [{ w: 240, q: 0.62 }, { w: 190, q: 0.52 }, { w: 150, q: 0.44 }];
+    /* 照片要塞进链接里：先按 460px 高清塞，超长了才逐级压 */
+    var stages = [{ w: 460, q: 0.82 }, { w: 400, q: 0.76 }, { w: 340, q: 0.70 }, { w: 260, q: 0.60 }];
     var si = 0;
     function pass(){
       var i = 0;
@@ -4076,7 +4083,7 @@
   }
 
   /* 网址别太长，超了就把照片一张张拿掉 */
-  var SHARE_BUDGET = 78000;
+  var SHARE_BUDGET = 150000;
 
   function encodePayload(p, budget){
     var code = b64e(JSON.stringify(p));
@@ -4418,7 +4425,7 @@
     syncGestureChips('off');
   }
 
-  /* 捏住召唤：每次随机挑一张不同的照片弹出来 */
+  /* 捏住召唤：照片、松果、铃铛这些挂饰都算，每次换一个不同的 */
   function pinchPhoto(){
     if (lightbox.classList.contains('open')) return true;
     var pool = [];
@@ -4426,7 +4433,7 @@
       if (state.orns[i].im) pool.push(i);
     }
     if (!pool.length){
-      showToast('先在面板里挂几张照片，再用手势召唤');
+      showToast('树上还没挂东西，先在面板里挑几个挂饰或照片');
       return false;
     }
     var pick = pool[Math.floor(Math.random() * pool.length)];
@@ -4508,6 +4515,7 @@
       showToast('手部识别已就绪，手放镜头前试试');
     }
     var lm = (res.multiHandLandmarks && res.multiHandLandmarks[0]) || null;
+    if (lm && (!lm[20] || !lm[8] || !lm[4])) lm = null;
     gesture.sketchN = (gesture.sketchN || 0) + 1;
     if (gesture.sketchN % 2 === 1) drawHandDots(lm);
     var now = performance.now();
