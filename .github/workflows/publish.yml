@@ -13,12 +13,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch page
         run: |
-          curl -fL --retry 3 --retry-delay 2 -o index.html "https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/Ts4YbYdwtoKYq2xlrZ9cq81mnBd"
+          curl -fL --retry 3 --retry-delay 2 -o index.html "https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/Iubdby2cYoZuzlxu70tcWxTpnXf"
           ls -l index.html
       - name: Commit
         run: |
           git config user.name "page-bot"
           git config user.email "page-bot@users.noreply.github.com"
           git add index.html
-          git commit -m "publish christmas tree page (v13 full ornaments, photos-only pinch)" || echo "nothing to commit"
+          git commit -m "publish christmas tree page (v14 aurora snow tree, mobile share fix)" || echo "nothing to commit"
           git push
