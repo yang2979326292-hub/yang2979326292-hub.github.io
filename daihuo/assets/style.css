@@ -121,6 +121,7 @@
   .toggle input{width:17px;height:17px;accent-color:var(--brand)}
   .voice-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
   .voice-row select{border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;font-family:inherit;font-size:14px;background:#fbfcfe;outline:none}
+  .voice-row input[type=password]{border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;font-family:inherit;font-size:14px;background:#fbfcfe;outline:none;min-width:220px;flex:1 1 220px}
   .voice-row input[type=range]{accent-color:var(--brand);width:130px}
   .rate-val{font-size:13px;color:var(--muted);min-width:42px}
   .bgm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
