@@ -523,6 +523,21 @@
   }
   .gesture-pill.on{display:inline-flex;}
   .gesture-pill i{width:7px;height:7px;border-radius:50%;background:#8fe3a8;box-shadow:0 0 8px #8fe3a8;}
+  .gesture-hud{
+    position:fixed;left:50%;bottom:34px;transform:translate(-50%,10px);z-index:37;
+    display:flex;align-items:center;gap:9px;padding:10px 18px;border-radius:16px;
+    border:1px solid rgba(214,181,110,.42);background:rgba(12,20,17,.70);
+    -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+    color:#f6f8f6;font-size:15px;font-weight:600;letter-spacing:.02em;white-space:nowrap;
+    box-shadow:0 10px 30px rgba(0,0,0,.35);opacity:0;pointer-events:none;
+    transition:opacity .42s ease, transform .42s ease;
+  }
+  .gesture-hud.on{opacity:1;transform:translate(-50%,0);}
+  .gesture-hud em{font-style:normal;font-size:12px;font-weight:500;color:rgba(246,248,246,.6);}
+  .gesture-hud i{
+    width:9px;height:9px;border-radius:50%;flex:0 0 auto;
+    background:#d6b56e;box-shadow:0 0 10px rgba(214,181,110,.9);
+  }
 </style>
 </head>
 <body>
@@ -565,6 +580,7 @@
 <div class="note" id="note"></div>
 
 <div class="gesture-pill" id="gesturePill"><i></i><span>隔空控树中 · 点这里关闭</span></div>
+<div class="gesture-hud" id="gestureHud"><i></i><span id="gestureHudTxt"></span><em id="gestureHudTip"></em></div>
 <button class="fab" id="openPanel">✦ 定制我的圣诞树</button>
 
 <div class="scrim" id="scrim"></div>
@@ -797,8 +813,8 @@
     <div class="gesture-box" id="gestureBox" aria-hidden="true">
       <video id="gestureVideo" playsinline muted></video>
       <div class="gesture-msg">
-        <b>手掌对着镜头左右挥</b>
-        <span>树会跟着你转；快速往前推一下，放一发烟花。</span>
+        <b>左右挥转 · 上下挥抬视角 · 画圈环绕 · 朝下一压散成星云</b>
+        <span>手停住树会靠惯性自己转，快速前推一下放一发烟花。</span>
         <span class="gesture-tip">画面只在本机识别，不上传、不录制。</span>
       </div>
     </div>
@@ -1953,6 +1969,8 @@
 
   /* ================= 交互状态 ================= */
   var rot = 0, inertia = 0, dragging = false, lastX = 0, lastT = 0, moved = false;
+  /* 隔空手势能改的相机与粒子状态：俯仰、推近、散开脉冲 */
+  var camPitch = 0.17, camZoom = 1, scatterPulse = 0;
   var t0 = performance.now();
 
   /* 当前帧的投影参数（拖动挂饰时要用它反算位置） */
@@ -2490,7 +2508,11 @@
       if (Math.abs(inertia) < 0.002) inertia = 0;
     }
 
-    var S = treeScale();
+    var S = treeScale() * camZoom;
+
+    /* 手势散开脉冲：0→1→0 的一次性包络 */
+    if (scatterPulse > 0) scatterPulse = Math.max(0, scatterPulse - dt / 1.6);
+    var spread = scatterPulse > 0 ? Math.sin(Math.PI * (1 - scatterPulse)) : 0;
     var cx = W / 2;
     var cy = treeCenterY(S);
     /* 极轻的呼吸镜头：透视一直在微动，立体感更明显 */
@@ -2588,7 +2610,7 @@
         var yy = 1 - 2 * u;
         var pp = CAM / (CAM - zz);
         var px = cx + x * S * pp;
-        var py = cy - yy * S * pp + (zz / cfr.R) * S * 0.17;
+        var py = cy - yy * S * pp + (zz / cfr.R) * S * camPitch;
         if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
       }
       ctx.stroke();
@@ -2603,7 +2625,7 @@
       oz = -oo.x * sa + oo.z * ca;
       oper = CAM / (CAM - oz);
       oo.sx = cx + ox * S * oper;
-      oo.sy = cy - oo.y * S * oper + (oz / cfr.R) * S * 0.17;
+      oo.sy = cy - oo.y * S * oper + (oz / cfr.R) * S * camPitch;
       oo.px = oo.s * S * oper;
       oo.swing = Math.sin(t * 1.2 + oo.ph) * 0.10;
       oo.depthZ = oz;
@@ -2699,6 +2721,15 @@
         }
       }
 
+      /* 手势一挥散开：点沿径向炸成一团星云，再慢慢收回树形 */
+      if (spread > 0.001){
+        var sk = 1 + spread * 1.45;
+        px0 = px0 * sk + Math.sin(t * 0.85 + p.ph * 6.283) * spread * 0.30;
+        pz0 = pz0 * sk + Math.cos(t * 0.62 + p.ph * 5.117) * spread * 0.30;
+        py0 = py0 * sk + Math.sin(t * 0.5 + p.ph * 3.14) * spread * 0.16;
+        ia *= 0.62 + 0.38 * (1 - spread);
+      }
+
       x = px0 * ca + pz0 * sa;
       z = -px0 * sa + pz0 * ca;
       per = CAM / (CAM - z);
@@ -2711,7 +2742,7 @@
       if (size < 0.6) continue;
       /* 相机轻度俯视：远侧抬高、近侧压低，树底自然压成一个椭圆，锥体就立起来了 */
       sx = cx + x * S * per;
-      sy = cy - py0 * S * per + (z / cfr.R) * S * 0.17;
+      sy = cy - py0 * S * per + (z / cfr.R) * S * camPitch;
       /* 左前方打光：按表面朝向算明暗，树一转，亮面就跟着走，体积感最直接 */
       var nxv = x / cfr.R, nzv = Math.max(-1, Math.min(1, z / cfr.R));
       var lit = 0.72 + 0.34 * Math.max(0, nxv * -0.6 + nzv * 0.8);
@@ -3987,11 +4018,32 @@
   var gestureVideo = document.getElementById('gestureVideo');
   var gestureNote = document.getElementById('gestureNote');
   var gesturePill = document.getElementById('gesturePill');
-  var gesture = { on: false, stream: null, raf: 0, prev: null, lastCx: null, idle: 0, lastBurst: 0, lastT: 0 };
+  var gestureHud = document.getElementById('gestureHud');
+  var gestureHudTxt = document.getElementById('gestureHudTxt');
+  var gestureHudTip = document.getElementById('gestureHudTip');
+  var gesture = {
+    on: false, stream: null, raf: 0, prev: null, lastCx: null, lastCy: null,
+    idle: 0, lastBurst: 0, lastT: 0, col: null, angAcc: 0, lastAng: null,
+    lastScat: 0, hudAt: {}, hudTimer: 0
+  };
   var gW = 72, gH = 54;
   var gCan = document.createElement('canvas');
   gCan.width = gW; gCan.height = gH;
   var gCtx = gCan.getContext('2d', { willReadFrequently: true });
+  gesture.col = new Int16Array(gW);
+
+  /* 手势提示条：柔和淡入淡出，同一种动作 1.8 秒内不重复弹 */
+  function gestureHudShow(key, main, tip){
+    if (!gestureHud) return;
+    var now = performance.now();
+    if (gesture.hudAt[key] && now - gesture.hudAt[key] < 1800) return;
+    gesture.hudAt[key] = now;
+    if (gestureHudTxt) gestureHudTxt.textContent = main;
+    if (gestureHudTip) gestureHudTip.textContent = tip || '';
+    gestureHud.classList.add('on');
+    clearTimeout(gesture.hudTimer);
+    gesture.hudTimer = setTimeout(function(){ gestureHud.classList.remove('on'); }, 1500);
+  }
 
   function syncGestureChips(v){
     if (!gestureChips) return;
@@ -4008,7 +4060,9 @@
       gesture.stream = null;
     }
     if (gestureVideo) gestureVideo.srcObject = null;
-    gesture.prev = null; gesture.lastCx = null;
+    gesture.prev = null; gesture.lastCx = null; gesture.lastCy = null;
+    gesture.angAcc = 0; gesture.lastAng = null;
+    if (gestureHud) gestureHud.classList.remove('on');
     if (gestureBox) gestureBox.classList.remove('on');
     if (gesturePill) gesturePill.classList.remove('on');
     if (gestureNote) gestureNote.textContent = '未开启';
@@ -4028,13 +4082,14 @@
         gestureVideo.srcObject = stream;
         try { gestureVideo.play(); } catch (err){}
         gesture.on = true;
-        gesture.prev = null; gesture.lastCx = null;
+        gesture.prev = null; gesture.lastCx = null; gesture.lastCy = null;
+        gesture.angAcc = 0; gesture.lastAng = null;
         gestureBox.classList.add('on');
         gestureBox.setAttribute('aria-hidden', 'false');
-        if (gestureNote) gestureNote.textContent = '已开启 · 左右挥手';
+        if (gestureNote) gestureNote.textContent = '已开启 · 随手挥动';
         if (gesturePill) gesturePill.classList.add('on');
         syncGestureChips('on');
-        showToast('手掌对着镜头左右挥，树会跟着转');
+        showToast('左右挥转树，上下挥抬视角，画圈环绕一圈，朝下一压散星云');
         gestureLoop();
       })
       .catch(function(err){
@@ -4059,37 +4114,91 @@
     gesture.prev = cur;
     if (!prev) return;
 
-    /* 逐像素比亮度差，取运动区域的水平重心 */
-    var sum = 0, mx = 0, hot = 0;
+    /* 逐像素比亮度差：取运动区域的重心、覆盖量与左右两簇分布 */
+    var sum = 0, mx = 0, my = 0, hot = 0;
+    var col = gesture.col;
+    for (var ci3 = 0; ci3 < gW; ci3++) col[ci3] = 0;
     for (var yy = 0; yy < gH; yy++){
       var row = yy * gW * 4;
       for (var xx = 0; xx < gW; xx++){
         var i2 = row + xx * 4;
         var d = Math.abs(cur[i2] - prev[i2]) + Math.abs(cur[i2 + 1] - prev[i2 + 1]) + Math.abs(cur[i2 + 2] - prev[i2 + 2]);
-        if (d > 48){ sum += d; mx += xx * d; if (d > 150) hot++; }
+        if (d > 48){ sum += d; mx += xx * d; my += yy * d; if (d > 150){ hot++; col[xx]++; } }
       }
     }
+
+    /* 左右各一簇、中间偏空 → 判定成"双手张开" */
+    var lh = 0, mh = 0, rh = 0;
+    for (var cb = 0; cb < gW; cb++){
+      if (cb < gW * 0.36) lh += col[cb];
+      else if (cb > gW * 0.64) rh += col[cb];
+      else mh += col[cb];
+    }
+    var twoHands = lh > 70 && rh > 70 && mh < (lh + rh) * 0.32;
+    var zoomWant = twoHands ? 1.2 : 1;
+    camZoom += (zoomWant - camZoom) * 0.10;
+
     if (sum > 9000 && mx > 0){
-      var cxg = mx / sum;
+      var cxg = mx / sum, cyg = my / sum;
       if (gesture.lastCx !== null){
         var dxg = (cxg - gesture.lastCx) / gW;      /* 画面是镜像的，方向取反 */
+        var dyg = (cyg - gesture.lastCy) / gH;
         if (Math.abs(dxg) < 0.26){
           rot -= dxg * 3.4;
           inertia = Math.max(-2.6, Math.min(2.6, -dxg * 2.2));
+          if (Math.abs(dxg) > 0.035) gestureHudShow('rot', '左右挥 · 转动圣诞树', '');
+        }
+        /* 上下挥手：抬高压低机位，视角跟着变，立体感更明显 */
+        if (Math.abs(dyg) < 0.26 && Math.abs(dyg) > 0.02){
+          camPitch = Math.max(0.02, Math.min(0.42, camPitch - dyg * 1.1));
+          gestureHudShow('pitch', dyg < 0 ? '抬手 · 抬高机位' : '压手 · 压低机位', '');
+        }
+        /* 朝下一压：点炸成一团星云，1.6 秒后自己收回 */
+        if (dyg > 0.05 && hot > gW * gH * 0.05 && now - gesture.lastScat > 2600){
+          gesture.lastScat = now;
+          scatterPulse = 1;
+          gestureHudShow('scat', '压手 · 散成星云', '松手就收回来');
         }
       }
+      /* 绕圈：重心绕自身平均点转过约半圈，就让树自己环绕一整圈 */
+      var ax = cxg / gW - 0.5, ay = cyg / gH - 0.5;
+      if (Math.sqrt(ax * ax + ay * ay) > 0.055){
+        var ang = Math.atan2(ay, ax);
+        if (gesture.lastAng !== null){
+          var da = ang - gesture.lastAng;
+          while (da > Math.PI) da -= 6.2832;
+          while (da < -Math.PI) da += 6.2832;
+          if (Math.abs(da) < 0.85) gesture.angAcc += da;
+        }
+        gesture.lastAng = ang;
+      } else {
+        gesture.lastAng = null;
+      }
+      gesture.angAcc *= 0.97;
+      if (Math.abs(gesture.angAcc) > 2.0){
+        inertia = (gesture.angAcc > 0 ? -1 : 1) * 4.4;
+        gesture.angAcc = 0;
+        gestureHudShow('orbit', '绕圈 · 环视一整圈', '');
+      }
       gesture.lastCx = cxg;
+      gesture.lastCy = cyg;
       gesture.idle = 0;
     } else {
-      gesture.lastCx = null;
+      gesture.lastCx = null; gesture.lastCy = null;
+      gesture.angAcc *= 0.9;
       gesture.idle += 1;
       if (gesture.idle > 1) inertia *= 0.72;
+      /* 手离开画面：机位和推近慢慢回到默认 */
+      if (gesture.idle > 4){
+        camPitch += (0.17 - camPitch) * 0.05;
+      }
     }
 
     /* 猛地往前一推：整幅画面突然大面积动 → 放一发烟花 */
     if (hot > gW * gH * 0.14 && now - gesture.lastBurst > 1500){
       gesture.lastBurst = now;
       fwVolley(1, 0);
+      gestureHudShow('burst', '快速前推 · 烟花一发', '');
     }
   }
 
