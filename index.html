@@ -4282,8 +4282,8 @@
   var gestureHudTip = document.getElementById('gestureHudTip');
   var gesture = {
     on: false, stream: null, raf: 0, prev: null, lastCx: null, lastCy: null,
-    idle: 0, lastT: 0, vx: 0, angAcc: 0, lastAng: null,
-    lastShape: 0, lastPinch: 0, lastOrbit: 0, hudAt: {}, hudTimer: 0
+    idle: 0, lastT: 0, vx: 0, angAcc: 0, lastAng: null, frames: 0, pinchHits: 0,
+    lastShape: 0, lastPinch: 0, pinchT: 0, lastOrbit: 0, hudAt: {}, hudTimer: 0
   };
   var gW = 72, gH = 54;
   var gCan = document.createElement('canvas');
@@ -4319,7 +4319,7 @@
     }
     if (gestureVideo) gestureVideo.srcObject = null;
     gesture.prev = null; gesture.lastCx = null; gesture.lastCy = null;
-    gesture.angAcc = 0; gesture.lastAng = null;
+    gesture.angAcc = 0; gesture.lastAng = null; gesture.frames = 0; gesture.pinchHits = 0;
     if (gestureHud) gestureHud.classList.remove('on');
     if (gestureBox) gestureBox.classList.remove('on');
     if (gesturePill) gesturePill.classList.remove('on');
@@ -4351,7 +4351,7 @@
         try { gestureVideo.play(); } catch (err){}
         gesture.on = true;
         gesture.prev = null; gesture.lastCx = null; gesture.lastCy = null;
-        gesture.angAcc = 0; gesture.lastAng = null;
+        gesture.angAcc = 0; gesture.lastAng = null; gesture.frames = 0; gesture.pinchHits = 0;
         gestureBox.classList.add('on');
         gestureBox.setAttribute('aria-hidden', 'false');
         if (gestureNote) gestureNote.textContent = '已开启 · 随手挥动';
@@ -4381,6 +4381,10 @@
     var prev = gesture.prev;
     gesture.prev = cur;
     if (!prev) return;
+    gesture.frames++;
+    /* 刚打开摄像头的头两秒画面在自动曝光，先不认任何手势 */
+    if (gesture.frames < 26) return;
+    var idleBefore = gesture.idle;
 
     /* 逐像素比亮度差：取运动区域的重心与覆盖面积 */
     var sum = 0, mx = 0, my = 0, hot = 0;
@@ -4423,10 +4427,14 @@
         }
       }
 
-      /* 捏指：手很小、很密、几乎不横移，弹出一张挂着的照片 */
-      if (coverAll < 0.035 && sum > 18000 && Math.abs(dxg || 0) < 0.03 && now - gesture.lastPinch > 4200){
+      /* 捏指：手很小、很密、几乎不横移，而且要连中两帧才认，避免噪声误弹 */
+      var pinchLike = (coverAll > 0.004 && coverAll < 0.085 && sum > 22000 && Math.abs(gesture.vx) < 0.03 && (idleBefore > 4 || now - gesture.pinchT < 500));
+      if (pinchLike) gesture.pinchT = now;
+      gesture.pinchHits = pinchLike ? gesture.pinchHits + 1 : 0;
+      if (gesture.pinchHits >= 2 && gesture.frames > 60 && now - gesture.lastPinch > 5000){
         if (pinchPhoto()){
           gesture.lastPinch = now;
+          gesture.pinchHits = 0;
           gestureHudShow('pinch', '捏指 · 弹出一张照片', '');
         }
       }
