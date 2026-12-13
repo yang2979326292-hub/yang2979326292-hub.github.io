@@ -508,9 +508,17 @@
   .plib-item.on::after{content:'已选';position:absolute;left:0;right:0;bottom:0;font-size:9px;line-height:13px;text-align:center;background:rgba(214,181,110,.9);color:#1b1409;font-weight:700;}
   .gesture-box{display:none;gap:12px;align-items:center;margin-top:12px;}
   .gesture-box.on{display:flex;}
+  /* 开启后画面移到左下角，做成一面小镜子，能看到自己对动作 */
+  #gestureVideo.cam-live{
+    position:fixed;left:14px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:35;
+    width:112px;height:84px;object-fit:cover;border-radius:14px;
+    border:1px solid rgba(214,181,110,.62);box-shadow:0 12px 30px rgba(0,0,0,.52);
+    background:#000;opacity:.94;transform:scaleX(-1);pointer-events:none;
+  }
+  #gestureVideo.cam-live::after{content:'';}
   @media(max-width:899px){
     .gesture-box{gap:10px;}
-    .gesture-box video{position:absolute;left:-4px;bottom:-4px;width:2px;height:2px;opacity:.02;border:0;pointer-events:none;}
+    #gestureVideo.cam-live{width:88px;height:66px;border-radius:12px;left:12px;bottom:calc(104px + env(safe-area-inset-bottom,0px));}
   }
   .gesture-box video{
     width:96px;height:72px;object-fit:cover;border-radius:10px;flex:0 0 auto;
@@ -527,8 +535,6 @@
   }
   .gesture-pill.on{display:inline-flex;}
   .gesture-pill i{width:7px;height:7px;border-radius:50%;background:#8fe3a8;box-shadow:0 0 8px #8fe3a8;}
-  .gesture-pill .g-bar{width:44px;height:3px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden;}
-  .gesture-pill .g-bar b{display:block;height:100%;width:0;background:linear-gradient(90deg,#8fe3a8,#d6b56e);transition:width .12s linear;}
   .gesture-hud{
     position:fixed;left:50%;bottom:34px;transform:translate(-50%,10px);z-index:37;
     display:flex;align-items:center;gap:9px;padding:10px 18px;border-radius:16px;
@@ -610,7 +616,7 @@
 
 <div class="note" id="note"></div>
 
-<div class="gesture-pill" id="gesturePill"><i></i><span>隔空控树中 · 点这里关闭</span><span class="g-bar"><b id="gBar"></b></span></div>
+<div class="gesture-pill" id="gesturePill"><i></i><span>隔空控树中 · 点这里关闭</span></div>
 <div class="gesture-hud" id="gestureHud"><i></i><span id="gestureHudTxt"></span><em id="gestureHudTip"></em></div>
 <button class="fab" id="openPanel">✦ 定制我的圣诞树</button>
 
@@ -742,6 +748,9 @@
       <button class="chip" type="button" data-intro="portal">光门汇聚</button>
       <button class="chip" type="button" data-intro="freeze">冰晶凝结</button>
       <button class="chip" type="button" data-intro="gift">礼盒开启</button>
+      <button class="chip" type="button" data-intro="nova">星爆</button>
+      <button class="chip" type="button" data-intro="ribbon">光带缠绕</button>
+      <button class="chip" type="button" data-intro="confetti">礼花喷射</button>
       <button class="chip" type="button" data-intro="none">关闭</button>
     </div>
   </div>
@@ -859,6 +868,7 @@
       <div class="gesture-msg">
         <b>摊手散开 · 握拳收拢 · 捏指弹照片 · 画圈环绕 · 左右挥转</b>
         <span>只保留这五个动作，认一个算一个，不会互相抢。</span>
+        <span>左下角小窗就是摄像头画面，能看见自己，方便对着做动作。</span>
         <span class="gesture-tip">画面只在本机识别，不上传、不录制。</span>
       </div>
     </div>
@@ -2090,7 +2100,7 @@
   /* 开场动画 */
   var INTRO_DUR = { none: 0, fade: 1.5, grow: 2.2, snow: 2.4, gather: 2.0, spin: 2.3,
                     blast: 1.8, sweep: 2.3, thunder: 2.6, cascade: 2.2, orbit: 2.4, portal: 2.6,
-                    freeze: 2.6, gift: 2.8 };
+                    freeze: 2.6, gift: 2.8, nova: 2.7, ribbon: 2.6, confetti: 2.7 };
   var intro = { active: true, t0: performance.now(), p: 0, dur: INTRO_DUR[state.intro], mode: state.intro };
 
   function replayIntro(){
@@ -2607,6 +2617,8 @@
     /* 冲击 / 雷闪的全屏闪白 */
     var flash = 0;
     if (imode === 'blast' && ip < 1) flash = Math.max(0, 0.42 * (1 - ip * 5.5));
+    if (imode === 'nova' && ip < 0.5) flash = Math.max(flash, 0.46 * Math.max(0, 1 - ip * 2.6));
+    if (imode === 'confetti' && ip < 0.2) flash = Math.max(flash, 0.20 * Math.max(0, 1 - ip * 6));
     if (imode === 'freeze' && ip < 1) flash = Math.max(flash, Math.pow(Math.max(0, 1 - Math.abs(ip - 0.66) / 0.09), 2) * 0.34);
     if (imode === 'gift' && ip < 0.55) flash = Math.max(flash, 0.26 * Math.max(0, 1 - ip * 1.9));
     if (thFlash > 0) flash = Math.max(flash, thFlash * 0.34);
@@ -2710,7 +2722,7 @@
     drawFireworks();
 
     /* 冲击波：开场那一圈扩散的光环 */
-    if (imode === 'blast' && ip < 0.8){
+    if ((imode === 'blast' || imode === 'nova' || imode === 'confetti') && ip < 0.8){
       var bw = ip / 0.8;
       var br = S * (0.25 + 1.5 * (1 - Math.pow(1 - bw, 2)));
       ctx.globalCompositeOperation = 'lighter';
@@ -2849,6 +2861,34 @@
             pz0 = p.z * (0.18 + 0.82 * gk2) + Math.cos((1 - gk2) * 4.6 + p.ph) * 0.46 * (1 - gk2);
             py0 = gy0 + (p.y - gy0) * gk2 - Math.sin(Math.PI * gk2) * 0.18;
             ia = Math.min(1, e * 2.4);
+          } else if (imode === 'nova'){
+            /* 星爆：点先从中心炸开、边转边散，再收成树 */
+            var nk = Math.pow(1 - ee, 1.5);
+            var na = nk * 2.8;
+            var cn = Math.cos(na), sn = Math.sin(na);
+            var rn = 1 + nk * 2.4;
+            px0 = (p.x * cn - p.z * sn) * rn;
+            pz0 = (p.x * sn + p.z * cn) * rn;
+            py0 = p.y * (1 + nk * 1.4) + nk * 0.18;
+            ia = Math.min(1, Math.pow(e, 0.55) * 1.7);
+          } else if (imode === 'ribbon'){
+            /* 光带缠绕：从高处螺旋落下，一圈圈卷成锥体 */
+            var rk = Math.pow(ee, 1.25);
+            var ra = (1 - rk) * 7.4;
+            var rr2 = 1 + (1 - rk) * 2.0;
+            var c2 = Math.cos(ra), s2 = Math.sin(ra);
+            px0 = (p.x * c2 - p.z * s2) * rr2;
+            pz0 = (p.x * s2 + p.z * c2) * rr2;
+            py0 = p.y + (1 - rk) * 2.5;
+            ia = Math.min(1, e * 2.2);
+          } else if (imode === 'confetti'){
+            /* 礼花喷射：从树底喷上来，炸开一点再落成树 */
+            var ck = Math.pow(ee, 1.45);
+            var cf1 = 1 - ck;
+            px0 = p.x * (0.14 + 0.86 * ck) + Math.sin(p.ph * 6.283 + cf1 * 6.2) * 0.58 * cf1;
+            pz0 = p.z * (0.14 + 0.86 * ck) + Math.cos(p.ph * 5.117 + cf1 * 5.1) * 0.58 * cf1;
+            py0 = -1.18 + (p.y + 1.18) * ck + Math.sin(3.1416 * ck) * 0.46;
+            ia = Math.min(1, e * 2.5);
           } else if (imode === 'portal'){
             /* 光门汇聚：点从画面左下的一道光门里被抽出来，绕弧线盘旋着长成树 */
             var R0 = cfr.R;
@@ -3261,7 +3301,7 @@
   var introChips = document.getElementById('introChips');
   var INTRO_LABEL = { grow:'生长', snow:'落雪', gather:'聚拢', spin:'旋入', fade:'淡入', none:'关闭',
                       blast:'冲击', sweep:'扫描', thunder:'雷闪', cascade:'光瀑', orbit:'环绕', portal:'光门汇聚',
-                      freeze:'冰晶凝结', gift:'礼盒开启' };
+                      freeze:'冰晶凝结', gift:'礼盒开启', nova:'星爆', ribbon:'光带缠绕', confetti:'礼花喷射' };
   Array.prototype.forEach.call(introChips.children, function(el){
     el.addEventListener('click', function(){
       state.intro = el.getAttribute('data-intro');
@@ -4335,7 +4375,7 @@
       try { gesture.stream.getTracks().forEach(function(tk){ tk.stop(); }); } catch (err){}
       gesture.stream = null;
     }
-    if (gestureVideo) gestureVideo.srcObject = null;
+    if (gestureVideo){ gestureVideo.classList.remove('cam-live'); gestureVideo.srcObject = null; }
     gesture.prev = null; gesture.lastCx = null; gesture.lastCy = null;
     gesture.angAcc = 0; gesture.lastAng = null; gesture.frames = 0; gesture.pinchHits = 0;
     if (gestureHud) gestureHud.classList.remove('on');
@@ -4365,6 +4405,8 @@
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 320, height: 240 }, audio: false })
       .then(function(stream){
         gesture.stream = stream;
+        document.body.appendChild(gestureVideo);
+        gestureVideo.classList.add('cam-live');
         gestureVideo.srcObject = stream;
         try { gestureVideo.play(); } catch (err){}
         gesture.on = true;
@@ -4415,9 +4457,6 @@
       }
     }
 
-    var gBar = document.getElementById('gBar');
-    if (gBar) gBar.style.width = Math.min(100, Math.round(sum / 600)) + '%';
-
     if (sum > 10000 && mx > 0 && hot > 30){
       var cxg = mx / sum, cyg = my / sum;
       var coverAll = hot / (gW * gH);
@@ -4437,11 +4476,11 @@
 
       /* 摊手散开 / 握拳收拢：带滞回和 1.2 秒锁，判一次就不再反复跳 */
       if (gesture.idle > 4 && now - gesture.lastShape > 1200){
-        if (coverAll > 0.09 && !scatterWant){
+        if (coverAll > 0.035 && !scatterWant){
           scatterWant = true;
           gesture.lastShape = now;
           gestureHudShow('open', '摊手 · 散成星云', '握拳就收拢回来');
-        } else if (coverAll > 0.003 && coverAll < 0.06 && scatterWant){
+        } else if (coverAll > 0.002 && coverAll < 0.030 && scatterWant){
           scatterWant = false;
           gesture.lastShape = now;
           gestureHudShow('fist', '握拳 · 收拢成树', '');
@@ -4449,10 +4488,10 @@
       }
 
       /* 捏指：手很小、很密、几乎不横移，而且要连中两帧才认，避免噪声误弹 */
-      var pinchLike = (coverAll > 0.004 && coverAll < 0.085 && sum > 26000 && Math.abs(gesture.vx) < 0.03 && (idleBefore > 4 || now - gesture.pinchT < 500));
+      var pinchLike = (coverAll > 0.004 && coverAll < 0.050 && sum > 14000 && Math.abs(gesture.vx) < 0.03 && (idleBefore > 4 || now - gesture.pinchT < 500));
       if (pinchLike) gesture.pinchT = now;
       gesture.pinchHits = pinchLike ? gesture.pinchHits + 1 : 0;
-      if (gesture.pinchHits >= 2 && gesture.frames > 60 && now - gesture.lastPinch > 5000){
+      if (gesture.pinchHits >= 2 && gesture.frames > 30 && now - gesture.lastPinch > 4000){
         if (pinchPhoto()){
           gesture.lastPinch = now;
           gesture.pinchHits = 0;
@@ -4462,7 +4501,7 @@
 
       /* 画圈：转够大半圈，让树自己环绕一整圈 */
       var ax = cxg / gW - 0.5, ay = cyg / gH - 0.5;
-      if (Math.sqrt(ax * ax + ay * ay) > 0.075){
+      if (Math.sqrt(ax * ax + ay * ay) > 0.05){
         var ang = Math.atan2(ay, ax);
         if (gesture.lastAng !== null){
           var da = ang - gesture.lastAng;
@@ -4475,7 +4514,7 @@
         gesture.lastAng = null;
       }
       gesture.angAcc *= 0.975;
-      if (Math.abs(gesture.angAcc) > 2.2 && now - gesture.lastOrbit > 2200){
+      if (Math.abs(gesture.angAcc) > 1.1 && now - gesture.lastOrbit > 2000){
         inertia = (gesture.angAcc > 0 ? -1 : 1) * 4.2;
         gesture.angAcc = 0;
         gesture.lastOrbit = now;
