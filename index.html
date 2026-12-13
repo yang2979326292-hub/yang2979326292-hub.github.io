@@ -23,6 +23,7 @@
     overscroll-behavior:none;
   }
   #scene{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:1;}
+  .scene-photo{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;z-index:0;}
 
   /* ===== 标题区 ===== */
   .hero{
@@ -587,6 +588,8 @@
 <body>
 
 <canvas id="scene"></canvas>
+<img id="snowPic" class="scene-photo" crossorigin="anonymous" decoding="async" loading="eager" alt=""
+     src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/IXs0bLhk2o16HMxHiA1crL4OnMg">
 
 <div class="env-flash" id="envFlash"></div>
 
@@ -691,7 +694,7 @@
   </div>
 
   <div class="field">
-    <label>树形 <span class="label-note">18 款 · 含极光雪山实景</span></label>
+    <label>树形 <span class="label-note">19 款 · 含实景雪原图</span></label>
     <div class="chips grid3" id="treeChips">
       <button class="chip" type="button" data-tree="classic" aria-pressed="true">经典锥形</button>
       <button class="chip" type="button" data-tree="spiral">双螺旋</button>
@@ -713,6 +716,7 @@
       <button class="chip" type="button" data-tree="glass">玻璃水晶</button>
       <button class="chip" type="button" data-tree="lamp">灯串灯泡</button>
       <button class="chip" type="button" data-tree="aurora">极光雪山</button>
+      <button class="chip" type="button" data-tree="snowpic">实景雪原图</button>
     </div>
   </div>
 
@@ -922,7 +926,17 @@
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+<script>
+/* 手部模型改成异步注入：不阻塞首屏，手机上不会再因为 CDN 慢就白屏 */
+(function(){
+  var s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js';
+  s.crossOrigin = 'anonymous';
+  s.async = true;
+  s.onerror = function(){ window.__mpFail = 1; };
+  document.head.appendChild(s);
+})();
+</script>
 <script>
 (function(){
   "use strict";
@@ -1170,6 +1184,22 @@
     lightbox.setAttribute('aria-hidden', 'false');
   }
 
+  function openFramePhoto(im){
+    if (!im) return;
+    lbIndex = -1;
+    var img = lbStage.querySelector('img');
+    if (!img){
+      img = document.createElement('img');
+      img.alt = '';
+      lbStage.appendChild(img);
+    }
+    img.src = im.src;
+    lbStage.className = 'lb-stage';
+    lbCap.textContent = '我的照片';
+    lightbox.classList.add('open');
+    lightbox.setAttribute('aria-hidden', 'false');
+  }
+
   function closeLightbox(){
     lightbox.classList.remove('open');
     lightbox.setAttribute('aria-hidden', 'true');
@@ -1254,7 +1284,8 @@
     paper:   { R: 0.94, TURNS: 10, label:'剪纸层叠', solid:'paper' },
     glass:   { R: 0.82, TURNS: 12, label:'玻璃水晶', solid:'glass' },
     lamp:    { R: 0.86, TURNS: 9,  label:'灯串灯泡', solid:'lamp' },
-    aurora:  { R: 0.94, TURNS: 17, label:'极光雪山', scene:'aurora' }
+    aurora:  { R: 0.94, TURNS: 17, label:'极光雪山', scene:'aurora' },
+    snowpic: { R: 0.90, TURNS: 12, label:'实景雪原图', picture:true }
   };
   function conf(){ return TREE[state.tree] || TREE.classic; }
 
@@ -2167,6 +2198,17 @@
     lastX = e.clientX; lastT = performance.now();
     inertia = 0;
 
+    /* 实景图模式：先看有没有点到树边的相框 */
+    if (conf().picture){
+      var pfi = picFrameHit(e.clientX, e.clientY);
+      if (pfi >= 0){
+        var pf = picFrames[pfi];
+        if (pf.im) openFramePhoto(pf.im);
+        else if (ornFile) ornFile.click();
+        return;
+      }
+    }
+
     /* 先看有没有点到树下的礼盒 */
     if (state.gift && giftHit){
       var gdx = e.clientX - giftHit.x, gdy = e.clientY - giftHit.y;
@@ -2295,6 +2337,125 @@
     }
     solidGeo = geo;
   }
+
+  /* ===== 实景雪原图：整张插画当树，树边留三个相框位放自己的照片 ===== */
+  var snowPicEl = document.getElementById('snowPic');
+  var picFrames = [];
+
+  var snowGrad = null;
+  function drawSnowPicture(t){
+    if (!snowPicEl || !snowPicEl.naturalWidth){
+      /* 图还没解码完：先铺一层夜蓝夜空，别让画面空着 */
+      if (!snowGrad){
+        snowGrad = ctx.createLinearGradient(0, 0, 0, H);
+        snowGrad.addColorStop(0, '#061024');
+        snowGrad.addColorStop(0.55, '#0d2136');
+        snowGrad.addColorStop(1, '#1b3450');
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = snowGrad;
+      ctx.fillRect(0, 0, W, H);
+      return;
+    }
+    var iw = snowPicEl.naturalWidth, ih = snowPicEl.naturalHeight;
+    var k = Math.max(W / iw, H / ih) * 1.02;
+    var dw = iw * k, dh = ih * k;
+    var br = 1 + Math.sin(t * 0.35) * 0.006;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.drawImage(snowPicEl,
+      (W - dw * br) / 2, (H - dh * br) / 2, dw * br, dh * br);
+  }
+
+  function drawPhotoFrames(t, cx, cy, S){
+    picFrames = [];
+    var base = Math.min(W, H);
+    var slots = [
+      { rx: 0.170, ry: 0.495, k: 1.00, rot: -0.085, ph: 0.0 },
+      { rx: 0.840, ry: 0.575, k: 1.06, rot: 0.075, ph: 2.1 },
+      { rx: 0.285, ry: 0.775, k: 0.76, rot: 0.045, ph: 4.2 }
+    ];
+    for (var i = 0; i < slots.length; i++){
+      var sl = slots[i];
+      var ph = photoLib[i] || null;
+      var bobY = Math.sin(t * 0.85 + sl.ph) * base * 0.013;
+      var fw = base * 0.195 * sl.k, fh = fw * 1.24;
+      var fx = W * sl.rx, fy = H * sl.ry + bobY;
+      fx = Math.min(Math.max(fx, fw * 0.56), W - fw * 0.56);
+      fy = Math.min(Math.max(fy, fh * 0.56 + 8), H - fh * 0.56 - 8);
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.rotate(sl.rot + Math.sin(t * 0.5 + sl.ph) * 0.012);
+
+      /* 卡片阴影 */
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.shadowColor = 'rgba(0,0,0,.55)';
+      ctx.shadowBlur = fw * 0.42;
+      ctx.shadowOffsetY = fw * 0.10;
+
+      /* 白边相框 / 空位 */
+      var pad = fw * 0.055;
+      ctx.beginPath();
+      var rr = fw * 0.05, x0 = -fw / 2, y0 = -fh / 2, x1 = fw / 2, y1 = fh / 2;
+      ctx.moveTo(x0 + rr, y0);
+      ctx.arcTo(x1, y0, x1, y1, rr);
+      ctx.arcTo(x1, y1, x0, y1, rr);
+      ctx.arcTo(x0, y1, x0, y0, rr);
+      ctx.arcTo(x0, y0, x1, y0, rr);
+      ctx.closePath();
+      ctx.fillStyle = ph ? 'rgba(250,246,236,.96)' : 'rgba(18,26,34,.55)';
+      ctx.fill();
+      ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+
+      if (ph && ph.im && ph.im.naturalWidth){
+        var iw2 = ph.im.naturalWidth, ih2 = ph.im.naturalHeight;
+        var boxW = fw - pad * 2, boxH = fh - pad * 2 - fw * 0.10;
+        var sc2 = Math.max(boxW / iw2, boxH / ih2);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(-boxW / 2, -fh / 2 + pad, boxW, boxH);
+        ctx.clip();
+        ctx.drawImage(ph.im,
+          -iw2 * sc2 / 2, -fh / 2 + pad + boxH / 2 - ih2 * sc2 / 2,
+          iw2 * sc2, ih2 * sc2);
+        ctx.restore();
+      } else {
+        /* 空位：虚线圈 + 加号 */
+        ctx.strokeStyle = 'rgba(255,236,190,.5)';
+        ctx.lineWidth = Math.max(1, fw * 0.02);
+        ctx.setLineDash([fw * 0.10, fw * 0.07]);
+        ctx.beginPath();
+        ctx.rect(-fw / 2 + pad, -fh / 2 + pad, fw - pad * 2, fh * 0.62);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = 'rgba(255,240,205,.85)';
+        ctx.lineWidth = Math.max(1.6, fw * 0.035);
+        var cxp = 0, cyp = -fh / 2 + pad + fh * 0.31;
+        ctx.beginPath();
+        ctx.moveTo(cxp - fw * 0.10, cyp); ctx.lineTo(cxp + fw * 0.10, cyp);
+        ctx.moveTo(cxp, cyp - fw * 0.10); ctx.lineTo(cxp, cyp + fw * 0.10);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      picFrames.push({
+        x: fx, y: fy,
+        w: fw * 1.02, h: fh * 1.02,
+        im: (ph && ph.im) ? ph.im : null
+      });
+    }
+  }
+
+  function picFrameHit(x, y){
+    for (var i = picFrames.length - 1; i >= 0; i--){
+      var f = picFrames[i];
+      var dx = Math.abs(x - f.x), dy = Math.abs(y - f.y);
+      if (dx < f.w * 0.62 && dy < f.h * 0.62) return i;
+    }
+    return -1;
+  }
+
 
   /* ===== 极光雪山：远景极光 + 雪山 + 雪地，树就长在这片雪原上 ===== */
   var auStars = null;
@@ -2747,6 +2908,7 @@
     if (thFlash > 0) flash = Math.max(flash, thFlash * 0.34);
 
     var ornA = ip < 0.5 ? 0 : Math.min(1, (ip - 0.5) / 0.4);
+    if (picMode) ornA = 0;
     var starA = ip < 0.62 ? 0 : Math.min(1, (ip - 0.62) / 0.3);
 
     /* 实景款的开场：整体由小放大 + 淡入 */
@@ -2795,6 +2957,8 @@
 
     view.cx = cx; view.cy = cy; view.S = S; view.ca = ca; view.sa = sa; view.R = conf().R;
 
+    var picMode = !!conf().picture;
+
     /* 背景 */
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
@@ -2805,8 +2969,10 @@
       ctx.drawImage(bg, 0, 0, W, H);
     }
     if (conf().scene === 'aurora') drawAuroraScene(cx, cy, S, t);
+    if (picMode) drawSnowPicture(t);
 
     /* 树身后压一层深色，把树从背景里"拔"出来 */
+    if (!picMode){
     var core = ctx.createRadialGradient(cx, cy - S * 0.05, 0, cx, cy - S * 0.05, S * 1.5);
     core.addColorStop(0, 'rgba(0,0,0,.30)');
     core.addColorStop(0.6, 'rgba(0,0,0,.12)');
@@ -2844,6 +3010,7 @@
 
     /* 烟花（在树后面炸开） */
     drawFireworks();
+    }
 
     /* 恒星核 + 旋转轨道 */
     if (imode === 'core' && ip < 1){
@@ -2944,7 +3111,7 @@
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineWidth = state.tree === 'rosegold' ? 1.6 : 1;
     ctx.strokeStyle = hexA(state.theme.accent, strandA * Math.min(1, ip * 1.5));
-    if (!cfr.solid || cfr.solid === 'neon' || cfr.solid === 'fir' || cfr.solid === 'glass'){
+    if (!picMode && (!cfr.solid || cfr.solid === 'neon' || cfr.solid === 'fir' || cfr.solid === 'glass')){
       for (var k = 0; k < strandN; k++){
       ctx.beginPath();
       for (i = 0; i <= 90; i++){
@@ -3004,7 +3171,11 @@
       portalSX = cx + pX * S * pPer;
       portalSY = cy - pd1.y * S * pPer;
     }
-    if (cfr.solid){
+    if (picMode){
+      /* 实景图模式：树和装饰都在画里，只叠自己的相框 */
+      drawPhotoFrames(t, cx, cy, S);
+      giftHit = null;
+    } else if (cfr.solid){
       drawSolidTree(cx, cy, S * solidSc, ca, sa, rEff, t, ip, solidA);
     } else
     for (i = 0; i < pts.length; i++){
@@ -3213,7 +3384,7 @@
 
     /* 树下礼盒：点开是对方留的那句话 */
     giftHit = null;
-    if (state.gift){
+    if (state.gift && !picMode){
       var gb = S * 0.215, gh = gb * 0.80;
       var gx = cx + S * 0.40, gby = cy + S * 1.0 + S * 0.015;
       var openK = (imode === 'gift' && ip < 1) ? Math.min(1, ip / 0.42) : 0;
