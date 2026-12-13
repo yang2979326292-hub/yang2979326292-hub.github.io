@@ -21,5 +21,5 @@ jobs:
           git config user.name "page-bot"
           git config user.email "page-bot@users.noreply.github.com"
           git add index.html
-          git commit -m "publish christmas tree page" || echo "nothing to commit"
+          git commit -m "publish christmas tree page (multi gesture)" || echo "nothing to commit"
           git push
