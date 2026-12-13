@@ -490,6 +490,7 @@
     max-height:110px;overflow:auto;padding:12px 13px;border-radius:12px;
     background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.10);
     font-size:11.5px;line-height:1.6;color:rgba(244,247,245,.78);
+    width:100%;resize:none;outline:none;
     word-break:break-all;font-family:ui-monospace,Menlo,Consolas,monospace;
     -webkit-user-select:all;user-select:all;
   }
@@ -866,7 +867,7 @@
     <div class="gesture-box" id="gestureBox" aria-hidden="true">
       <video id="gestureVideo" playsinline muted></video>
       <div class="gesture-msg">
-        <b>摊手散开 · 握拳收拢 · 捏指弹照片 · 画圈环绕 · 左右挥转</b>
+        <b>左右移动转树 · 摊手散开 · 握拳收拢 · 捏住出照片 · 绕圈环视</b>
         <span>只保留这五个动作，认一个算一个，不会互相抢。</span>
         <span>左下角小窗就是摄像头画面，能看见自己，方便对着做动作。</span>
         <span class="gesture-tip">画面只在本机识别，不上传、不录制。</span>
@@ -898,7 +899,7 @@
   <div class="share-card">
     <h3>分享通道已生成</h3>
     <p class="share-sub">这条链接就是通道：发给谁，谁点开就直接看到你这版圣诞树。</p>
-    <div class="share-link" id="shareLinkText"></div>
+    <textarea class="share-link" id="shareLinkText" readonly rows="3" spellcheck="false"></textarea>
     <div class="share-actions">
       <button class="btn primary" id="shareCopy" type="button">复制链接</button>
       <button class="btn ghost" id="sharePreview" type="button">打开看看</button>
@@ -4033,8 +4034,8 @@
       p.o.push(it);
       if (isPhoto && o.im && o.im.src) jobs.push({ it: it, src: o.im.src });
     });
-    /* 照片要塞进链接里：越小链接越短。先 150px，还太长就再压，实在放不下才丢 */
-    var stages = [{ w: 150, q: 0.45 }, { w: 112, q: 0.38 }, { w: 88, q: 0.32 }];
+    /* 照片要塞进链接里：先按 240px 高清塞，超长了才逐级压 */
+    var stages = [{ w: 240, q: 0.62 }, { w: 190, q: 0.52 }, { w: 150, q: 0.44 }];
     var si = 0;
     function pass(){
       var i = 0;
@@ -4059,7 +4060,7 @@
   }
 
   /* 网址别太长，超了就把照片一张张拿掉 */
-  var SHARE_BUDGET = 42000;
+  var SHARE_BUDGET = 78000;
 
   function encodePayload(p, budget){
     var code = b64e(JSON.stringify(p));
@@ -4077,6 +4078,11 @@
     /* 链接跟着当前页面走；参数放 ? 后面——微信/短信/任何 App 转发都不会把 ? 这段弄丢 */
     var base = location.href.split('#')[0].split('?')[0] || SHARE_URL;
     showToast('正在生成分享通道…');
+    try { buildShare(base); }
+    catch (err){ showToast('生成链接失败，刷新一下页面再试'); }
+  }
+
+  function buildShare(base){
     collectPayload(function(p){
       if (!p.o) p.o = [];
       var code = encodePayload(p, SHARE_BUDGET);
@@ -4086,7 +4092,8 @@
       var dropped = p.o.some(function(it){ return it.dropped; });
       var note = '这条链接自带你的全部设置（照片也在里面），任何设备打开都是这一版。';
       if (dropped) note += '照片挂太多了，这条只带了前面几张，少挂几张再存一次就全带上。';
-      else if (url.length > 12000) note += '照片多、链接偏长，发的时候整条复制过去就行。';
+      else if (url.length > 12000) note += '照片多、链接偏长，建议先点「打开看看」确认能打开，再整条发出去。';
+      if (dropped) note += '（想全部带上，少挂两张照片再存一次。）';
       openShareCard(url, note);
       copyText(url, '通道链接已复制，直接发给朋友就行');
     });
@@ -4100,7 +4107,7 @@
 
   function openShareCard(url, note){
     shareUrl = url;
-    shareLinkText.textContent = url;
+    shareLinkText.value = url;
     shareTip.textContent = note || '';
     shareOverlay.classList.add('open');
     shareOverlay.setAttribute('aria-hidden', 'false');
@@ -4324,6 +4331,11 @@
     var ok = false;
     try { ok = document.execCommand('copy'); } catch (err){ ok = false; }
     ta.remove();
+    if (!ok && shareLinkText && shareUrl){
+      try { shareLinkText.focus(); shareLinkText.select(); } catch (err){}
+      showToast('长按框里的链接手动复制一下');
+      return;
+    }
     showToast(ok ? (okMsg || '专属链接已复制，存下来就行') : ('复制失败，手动复制：' + txt));
   }
 
@@ -4341,7 +4353,7 @@
   var gesture = {
     on: false, stream: null, raf: 0, prev: null, lastCx: null, lastCy: null,
     idle: 0, lastT: 0, vx: 0, angAcc: 0, lastAng: null, frames: 0, pinchHits: 0,
-    lastShape: 0, lastPinch: 0, pinchT: 0, lastOrbit: 0, hudAt: {}, hudTimer: 0
+    lastShape: 0, lastPinch: 0, pinchT: 0, lastOrbit: 0, lastPhoto: -1, photoHold: false, movedAt: 0, hudAt: {}, hudTimer: 0
   };
   var gW = 72, gH = 54;
   var gCan = document.createElement('canvas');
@@ -4385,14 +4397,27 @@
     syncGestureChips('off');
   }
 
-  /* 捏指召唤：随手弹一张挂在树上的照片 */
+  /* 捏住召唤：每次随机挑一张不同的照片弹出来 */
   function pinchPhoto(){
-    if (lightbox.classList.contains('open')) return false;
-    for (var i = state.orns.length - 1; i >= 0; i--){
-      if (state.orns[i].im){ openLightbox(i); return true; }
+    if (lightbox.classList.contains('open')) return true;
+    var pool = [];
+    for (var i = 0; i < state.orns.length; i++){
+      if (state.orns[i].im) pool.push(i);
     }
-    showToast('先在面板里挂一张照片，再捏指召唤它');
-    return false;
+    if (!pool.length){
+      showToast('先在面板里挂几张照片，再用手势召唤');
+      return false;
+    }
+    var pick = pool[Math.floor(Math.random() * pool.length)];
+    if (pool.length > 1){
+      var guard = 0;
+      while (pick === gesture.lastPhoto && guard++ < 8){
+        pick = pool[Math.floor(Math.random() * pool.length)];
+      }
+    }
+    gesture.lastPhoto = pick;
+    openLightbox(pick);
+    return true;
   }
 
   function gestureStart(){
@@ -4446,61 +4471,85 @@
     if (gesture.frames < 26) return;
     var idleBefore = gesture.idle;
 
-    /* 逐像素比亮度差：取运动区域的重心与覆盖面积 */
-    var sum = 0, mx = 0, my = 0, hot = 0;
+    /* 两套指标：帧间变化 = 在动；和背景模型的差 = 手在不在、占多大 */
+    var N = gW * gH;
+    if (!gesture.lum){
+      gesture.lum = new Float32Array(N);
+      gesture.bg = new Float32Array(N);
+      gesture.bgInit = false;
+    }
+    var lum = gesture.lum, bgm = gesture.bg;
+    var sum = 0, mx = 0, my = 0, hot = 0, total = 0, hf = 0, hmx = 0, hmy = 0, hw = 0;
     for (var yy = 0; yy < gH; yy++){
       var row = yy * gW * 4;
       for (var xx = 0; xx < gW; xx++){
         var i2 = row + xx * 4;
+        var L = cur[i2] * 0.3 + cur[i2 + 1] * 0.55 + cur[i2 + 2] * 0.15;
+        var idx = yy * gW + xx;
+        lum[idx] = L;
         var d = Math.abs(cur[i2] - prev[i2]) + Math.abs(cur[i2 + 1] - prev[i2 + 1]) + Math.abs(cur[i2 + 2] - prev[i2 + 2]);
-        if (d > 26){ sum += d; mx += xx * d; my += yy * d; if (d > 70) hot++; }
+        total += d;
+        if (d > 18){ sum += d; mx += xx * d; my += yy * d; }
+        if (d > 55) hot++;
+        if (!gesture.bgInit){ bgm[idx] = L; continue; }
+        var dv = Math.abs(L - bgm[idx]);
+        if (dv > 20){ hf++; hmx += xx * dv; hmy += yy * dv; hw += dv; }
+        else { bgm[idx] += (L - bgm[idx]) * 0.04; }
       }
     }
+    if (!gesture.bgInit){ gesture.bgInit = true; return; }
 
-    if (sum > 10000 && mx > 0 && hot > 30){
-      var cxg = mx / sum, cyg = my / sum;
-      var coverAll = hot / (gW * gH);
+    var mad = total / N;            /* 全画面平均变化，1~2 是噪声 */
+    var coverAll = hot / N;         /* 在动的面积 */
+    var handFrac = hf / N;          /* 手/身体在画面里占的面积 */
+    var present = handFrac > 0.012 || mad > 1.4;
 
-      /* 只做三件事，互不抢：左右挥 = 转，摊手/握拳 = 散开/收拢，小幅快速 = 弹照片 */
-      if (gesture.lastCx !== null){
-        var dxg = (cxg - gesture.lastCx) / gW;      /* 画面是镜像的，方向取反 */
-        if (Math.abs(dxg) < 0.6){
-          /* 限速 + 平滑：单帧最多转 0.16 弧度，手抖不会把树甩飞 */
-          gesture.vx = gesture.vx * 0.55 + dxg * 0.45;
-          var dR = Math.max(-0.22, Math.min(0.26, gesture.vx * 4.2));
-          rot -= dR;
-          inertia = Math.max(-2.2, Math.min(2.2, -gesture.vx * 1.8));
-          if (Math.abs(gesture.vx) > 0.012) gestureHudShow('rot', '左右挥 · 转动圣诞树', '');
-        }
+    /* 手心的位置：优先用运动重心，静止时用手的轮廓重心 */
+    var cxw = gesture.lastCx === null ? 0.5 : gesture.lastCx / gW;
+    var cyw = gesture.lastCy === null ? 0.5 : gesture.lastCy / gH;
+    if (sum > 0 && mx > 0){ cxw = mx / sum / gW; cyw = my / sum / gH; }
+    else if (hw > 0){ cxw = hmx / hw / gW; cyw = hmy / hw / gH; }
+
+    if (present){
+      /* 手在画面里左右挪，树直接跟着转到那一侧，一动就有反馈 */
+      var wantRot = (0.5 - cxw) * 2.6;
+      rot += (wantRot - rot) * 0.18;
+      inertia *= 0.6;
+      gesture.vx = gesture.vx * 0.7 + (cxw - 0.5) * 0.3;
+      if (mad > 2.2 && Math.abs(gesture.vx) > 0.02) gestureHudShow('rot', '左右移动 · 树跟着转', '');
+
+      /* 摊开手：手和手臂撑满一大块 → 散成星云 */
+      if (handFrac > 0.14 && !scatterWant && now - gesture.lastShape > 1200){
+        scatterWant = true;
+        gesture.lastShape = now;
+        gestureHudShow('open', '摊手 · 散成星云', '手握小一点就收拢');
+      }
+      /* 握拳：手缩回去、而且明显在动 → 收拢成树 */
+      if (scatterWant && handFrac < 0.06 && mad > 3 && now - gesture.lastShape > 500){
+        scatterWant = false;
+        gesture.lastShape = now;
+        gestureHudShow('fist', '握拳 · 收拢成树', '');
       }
 
-      /* 摊手散开 / 握拳收拢：带滞回和 1.2 秒锁，判一次就不再反复跳 */
-      if (gesture.idle > 4 && now - gesture.lastShape > 1200){
-        if (coverAll > 0.035 && !scatterWant){
-          scatterWant = true;
-          gesture.lastShape = now;
-          gestureHudShow('open', '摊手 · 散成星云', '握拳就收拢回来');
-        } else if (coverAll > 0.002 && coverAll < 0.030 && scatterWant){
-          scatterWant = false;
-          gesture.lastShape = now;
-          gestureHudShow('fist', '握拳 · 收拢成树', '');
-        }
-      }
+      if (mad > 3) gesture.movedAt = now;
 
-      /* 捏指：手很小、很密、几乎不横移，而且要连中两帧才认，避免噪声误弹 */
-      var pinchLike = (coverAll > 0.004 && coverAll < 0.050 && sum > 14000 && Math.abs(gesture.vx) < 0.03 && (idleBefore > 4 || now - gesture.pinchT < 500));
-      if (pinchLike) gesture.pinchT = now;
-      gesture.pinchHits = pinchLike ? gesture.pinchHits + 1 : 0;
-      if (gesture.pinchHits >= 2 && gesture.frames > 30 && now - gesture.lastPinch > 4000){
+      /* 捏住不动：先动过，然后手停住、画面几乎不动 → 弹一张照片（每次都不一样） */
+      if (now - gesture.movedAt < 2600 && mad < 2.6 && handFrac > 0.012 && handFrac < 0.09){
+        gesture.pinchHits++;
+      } else {
+        gesture.pinchHits = 0;
+      }
+      if (gesture.pinchHits >= 6 && gesture.frames > 30 && now - gesture.lastPinch > 2500){
         if (pinchPhoto()){
           gesture.lastPinch = now;
           gesture.pinchHits = 0;
-          gestureHudShow('pinch', '捏指 · 弹出一张照片', '');
+          gesture.photoHold = true;
+          gestureHudShow('pinch', '捏住 · 弹出一张照片', '手掌张开或挪开就收回');
         }
       }
 
-      /* 画圈：转够大半圈，让树自己环绕一整圈 */
-      var ax = cxg / gW - 0.5, ay = cyg / gH - 0.5;
+      /* 画圈：手绕一圈，让树自己环视一整圈 */
+      var ax = cxw - 0.5, ay = cyw - 0.5;
       if (Math.sqrt(ax * ax + ay * ay) > 0.05){
         var ang = Math.atan2(ay, ax);
         if (gesture.lastAng !== null){
@@ -4520,8 +4569,9 @@
         gesture.lastOrbit = now;
         gestureHudShow('orbit', '绕圈 · 环视一整圈', '');
       }
-      gesture.lastCx = cxg;
-      gesture.lastCy = cyg;
+
+      gesture.lastCx = cxw * gW;
+      gesture.lastCy = cyw * gH;
       gesture.idle = 0;
     } else {
       gesture.lastCx = null; gesture.lastCy = null;
@@ -4529,8 +4579,18 @@
       gesture.vx *= 0.6;
       gesture.idle += 1;
       if (gesture.idle > 1) inertia *= 0.72;
-      /* 摊开的手早就离开了，3 秒后自己收回成树 */
       if (gesture.idle > 40 && scatterWant) scatterWant = false;
+      gesture.pinchHits = 0;
+      /* 手挪开了：弹出来的照片自动收回 */
+      if (gesture.photoHold && gesture.idle > 8){
+        if (lightbox.classList.contains('open')) closeLightbox();
+        gesture.photoHold = false;
+      }
+    }
+    /* 手掌撑开、或者动作幅度变大，也把照片收回 */
+    if (gesture.photoHold && lightbox.classList.contains('open') && (handFrac > 0.12 || mad > 12)){
+      closeLightbox();
+      gesture.photoHold = false;
     }
   }
 
