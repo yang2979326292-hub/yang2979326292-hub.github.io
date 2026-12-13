@@ -23,7 +23,6 @@
     overscroll-behavior:none;
   }
   #scene{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:1;}
-  .scene-photo{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;z-index:0;}
 
   /* ===== 标题区 ===== */
   .hero{
@@ -588,8 +587,7 @@
 <body>
 
 <canvas id="scene"></canvas>
-<img id="snowPic" class="scene-photo" crossorigin="anonymous" decoding="async" loading="eager" alt=""
-     src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/IXs0bLhk2o16HMxHiA1crL4OnMg">
+
 
 <div class="env-flash" id="envFlash"></div>
 
@@ -1285,7 +1283,7 @@
     glass:   { R: 0.82, TURNS: 12, label:'玻璃水晶', solid:'glass' },
     lamp:    { R: 0.86, TURNS: 9,  label:'灯串灯泡', solid:'lamp' },
     aurora:  { R: 0.94, TURNS: 17, label:'极光雪山', scene:'aurora' },
-    snowpic: { R: 0.90, TURNS: 12, label:'实景雪原图', picture:true }
+    snowpic: { R: 0.90, TURNS: 12, label:'实景雪原·粒子', picTree:true, scene:'aurora' }
   };
   function conf(){ return TREE[state.tree] || TREE.classic; }
 
@@ -1306,10 +1304,223 @@
   var density = 1, perfAcc = 0, perfFrames = 0, perfTries = 0;
   var solidGeo = null;
 
+  /* 实景雪原·粒子：把那张画的亮部采样成点云，形状和画里的树一模一样，
+     但走完整的粒子管线，所以开场、散开成星云、挂饰、烟花、手势全都通用 */
+  var PIC_GRID = {
+    ar: 0.8575, w: 108, h: 126, th: 0.30,
+    pal: ['#f6ddb4', '#dfb999', '#94c3bb', '#41beb1', '#ca9d76', '#b09690', '#6696ab', '#b27d55', '#947a6d', '#7f778c', '#647dab', '#626c97', '#397598', '#905935', '#68563a', '#4f5567', '#7c2e20', '#433621', '#2b587f', '#294a72', '#253b5e', '#292f3d', '#192e52', '#1b2435'],
+    rows: [
+      '..................................................eed04eee..................................................',
+      '.................................................eed400ddee.................................................',
+      '...............................................eeed71004ddee................................................',
+      '..............................................eedd740001777dde..............................................',
+      '..............................................811000000000001e..............................................',
+      '.............................................ed1000000000001de..............................................',
+      '.............................................eed40000000004dee..............................................',
+      '.............................................eed77000000047dee..............................................',
+      '.............................................eed77100000047dee.............................................i',
+      '..............................................eed7000000017dee............................................ii',
+      '..............................................eed4001001007eef............................................ib',
+      '..............................................eed1074017404ee............................................iib',
+      '..........f....................................ed7774114778ef............................................iic',
+      '...............................................eeee717417eeff...........................................iiic',
+      '................................................ffe44d714e..............................................iiic',
+      '.................................................e477ed74e8f............................................iiic',
+      '.................................................e77d.e7444e...........................................iiiic',
+      '................................................8edde.d4477f...........................................iiccc',
+      '...............................................e710d.eed704f.........................................i.icccc',
+      '...............................................fdd7d.dd7448..........................bf...............iicccc',
+      '........f......................................fdeeed74047d77........................b..........i.....iicccc',
+      '..............................................f8dee701d77de7d.............................i.ii..i.i...iicccc',
+      '.............................................f847d7d74e.dddd............j......................ii....iiicccc',
+      '.............................................f1017d.e...edd.gf..........................i......iii...iiccccc',
+      '.................f...........................f8104d..ee..e..dee...........................i....iii...iicccc3',
+      '............................................ee7d741deee....deee.........................i...i..iii..iiicc3c3',
+      '..............................................7degeeeedee.ed48fff....i.................iii..i..iiii.iiic6333',
+      '.............i................................7d.....74de7774458ff.....................iii.....iiii.iiic3333',
+      '...........icci............................iedd..ee.e477e7077101ff............i.......iiiii....icciiiiic3333',
+      '...........icci..b........................eefdge..e.e447e7474005ff............ii......iiii.....icciiiccc3333',
+      '...........icci...........................f....ee....d7ddd740108ff.........iiii......iicii....iicciiiccc3333',
+      '..........iccci.........................iiif..........g7177704778ef.j.i.iiiiiiii....iiicciii..iicciicccc3333',
+      '..........iccci..................i....iifefbbe...eddd7141dd77deee7fjiiiiiiiiiiiiiiiiiiccciiiiiiiccciccc33333',
+      '....ii...iccccii..............i..i..ifiife.ee7eee701dd4dde71deeeeefiiiiiiiiiiiiiiiiiiiccciiiiiiiccciccc33333',
+      'ii.iiiiiiicccccii................iiiiifb9e...e74dd04g.e....eed775biiiiiiiiiiiiiiiiiiicccciiiiiicccccccc33333',
+      'iiicciiiiccccccii....ii....iiiiiiiiiiif517eedd10dedde..eeee...e155biiiiiiiiciiiiiiiiccccciiiiiicccccccc33232',
+      'cciccciiicc33cccii.iiiiiiiiiiiiiiiiiiib914514d77d..ee...8.e...e711biiiiiiicib6iiiiicccc3ciiiicccccccc3332222',
+      'ccicccccccc33ccciiiiiiiiiiiiiiiiiiiiibbb541147777e.............e78fccccccccic6cciiiccc33ccccccccccccc3332222',
+      'cccccccccc333cccciiiiiiiiiiiiiiiiiiicbbb1004dedde.de............eeffeeccccccccccccccc333cccccccccccc33332222',
+      'ccccccccc3333ccccciccciiiiicciiiicccccb954d7d....e7d...ee...g.geeed7defccccccccccccc3333cccccccccccc33322222',
+      'cccccccc333333cccccccccccccccccicccccbeeeee........e...e.....dde74448fcccccccccccccc3333cccccccc3ccc33322222',
+      'cccccccc3333333ccccccccccccccccccccccbeee8e..............d...d7740088cccccccccccc6c33333ccccc33333c333322223',
+      'cccccc333333333ccccccccccccccccccccffeee555.....ee......ee.d7d404147..accccccccccc333333cccc3333333333322333',
+      'cccccc333333333ccccc3cccccccccccccc....e511e....ee....ed41d74.d4774gg.86cccc333ccc333333cccc2333333333332332',
+      'ccccc33333333333cc3333cccc26ccccccccfe.e114.....ee..ed1441e...d7ded...83cc333333c3333333ccc33333333333333322',
+      'cccc333333333333333333333366cccccc66bbf.d7ee.deed47ded47dde..eedeee.g763333333333333333333333333333333333332',
+      'cccc33333333333333333333333333c66666d8ee...ed17d704g..eeeed...ee.ef96333333333333333333333333333333333333332',
+      '33333333333333333333333333333333333874d8eddd707.e77e...dd....d558.f26663333333333333333333332233333333333333',
+      '3333333333333333333333333333333333674177744ed47e.g....e47e...d555..fe852333333333333333333222222333333333333',
+      '33333333333333333333333333333323336587007dd.edde......e178...e718...e8966633333333333333322222223333333333cc',
+      '333333333cccc3333333332332333333333241404e............d175..e..e...eeeeeeee623333332233332222223333333cccccc',
+      'cccccccccccccccc33333323333333333222007d77de..e.......dddde........78deddde2222322222222222222336ccccccccccc',
+      'cccccccccccccccccc33333333333333322211877d....e.........e.......e.g4747445222223222222233233366ccccccccccccc',
+      'cccccccccccccccccc3333333333332239857ee7d.........e...........ee8eed44400222222233332333336caccccccccccccccc',
+      'cccccc6cccccccccc66333333333336fe....e....de.................eee.e77710012222333333336666acccccccccccccccccc',
+      'ccccca6ccccccccc333336666333336e.ee......857....e...ee.......eedd71104011122666666666aaaaaaccccccccccccccccc',
+      'cccccccccccccccc663333666666632666f.....e511d......eee.ede.e747417710774011266aaaaaaaaaabaaccccccccccccccccc',
+      'cccccccccccccccc666366666666632226e.g.e..411d......eeee41777701007d77dd10112aaaaaaaaaaabcaabccaacccccccccccc',
+      'ccccccccccccccccaa66666666666626889ddge..e7d.e...edddd7107eed74014e744d44116aaaaaaaaaaaaaabbbbabbbbcccccccbb',
+      'cccccccccccccccaaaa6666666666626d96dd........deee70414d74deed.d77dee7111789aaaaaaaaaaaaaaabaaaabbbbcbbbbccbb',
+      'cccccccccaaaaaaaaaaaa66666666668deee7e...eee7148d747ddeeee.ddee....eee884e8a66aaaaaaaaaaaaaaaabbbbbbbbbbbbbb',
+      'caaaacaacaaaaaaaaaaaa666666666874d777ded447d704d.eee..eee.d7..d.....ee..d99996aaaaaaaaaaaaaaaaaaaabbbbbbbbaa',
+      'bcaaaaaaaaaaaaaaaaaaa666666666414774147701de747de..e....e..g..d............e9febaaaaaaaaaaaaaaaaaaaabaaaabbb',
+      'bbbaaaaaaaaaaaaaaaaaaa666666621141041047444444deeee.........d.g...........e....faaaaaaaaaaaaaaaaaaaa2aaaaaaa',
+      'cbbbccaaaaaaaaaaaaaaaa66a666621011044147ddd401dedddd.............ee..........ee9aaaaaaaaaaaaaaaaaaaa6aaaaaaa',
+      'ibbbbbccbaaaaaaaaaa6aa6626662200017477ddedd747e7d.e7d.............e....d7eef996aaaa2aaaaaaaaaaaaaaaaaaaaaaaa',
+      'bbbbbbbcicbaaa6aaaa6666626998541444ee..e...de..e.e.41d..ee.e...........778e66896aaa2aaaaaaaaaaaaaaaaaaaaaaaa',
+      'ibbbbbibbbbbbba66aa6666669eeeddddd1de.............eeeeeee..............775d99dd56aaaaaaaaaaaaaaaaaaaaaaa6aaa',
+      'iibbbbbibbbbbbbaa666666629e.....eeded...........dd....eeed8e......e...d77775d7772666aaaaaaaaaaaaaaaaaaaa2aaa',
+      'iiibbbbbiibbbbbbbaa6666622698eee..e............747d...e..e4..ede.d78e..edd7487442566666a66aaaaa666abbbbbaaaa',
+      'iiiibbbbbiibbbaabbba6222222559dd.....g........e1584.......e....8e7147eeeed4755155556666666666626abbfbbbbbba6',
+      'iiiiibbbiiiibbbaaabbaa22229..1178e............e7484e.............7044d71774774001555226266266aabbbbbbbbba6ab',
+      'iicbccbbbibbbbbbaaaaaa6a22...707degg...........7447..............d74de7077400000155222222262bbbbbbbbbaaaaabi',
+      'bbiibbbbbbbbbbbbbaaaaaaaa6d..d4d...........g....dd........e.......ee.e774874400012555526abb9bbbbbbbaaaaabbii',
+      'iibbiibbbabbbbbbbbbaaaaaaa57de........................ee.e74d..ed....ed414d74001458d899bbbbbbbbbbbbbbaabbbii',
+      '..iibiffbbabbbbbbbbb5aa99599547e......................ee.e71d.eeeeeeedd77741110477dd89baaababbbbbbaaabbbbbbb',
+      '..iiiiffffbbbbbbbbbb9a8eeee.e7d........................e..d7dedddddddd7d41101477dddd89999b99bbbbaaaabbbbbbbb',
+      'j.jiifffffffbbbbbbb9998e..e.................................ed747d4474014044477ddd899999959bbaaaabbbbbbbbbbb',
+      'i.ififfffffbbbbbb999999998ee..eee..........................ed44474007700414dd77755559915999aaaaaababbbffffff',
+      'biiffffffbbbbbbb99999995588ee88ed....ee...............dddd774007d701dd71444774114477555559a5556aabb9ffffffff',
+      'bbbbbbbbfbbbbbb959995555875548884d...8e.........e...e7147d8e710444447eed7744441447175555555555599b95bfffffff',
+      'bbbbbbbbbbbbbb99999955547441de7717......ee..ee.e4477d700d..ed74447747de.ee88dd77474775555555559999bbbbfbffff',
+      'bfbbbbbbbbbbb999995555540014dd777dg.......ed7477404e.d44d....d7deeed7777e...ede7017745555555559999bbbbbbbbbb',
+      'b.fbbbbbaaaa99995555555500477dddddddd7477777007ed47e..dg.....ee...ee..ed7...8e.d1115555555555599999fbbbbbbba',
+      '..fffffbbbbaa99555551551000111177017d707e777107ddddde.............dd...ee..gd.ddd811555555505559899ffbffffff',
+      'f.ffffff99999995555874101000101d401de74dd17d447eedeeeeee..........47e......dd.d777114411155155888888ffffffff',
+      '9fffffff99f95595555e..d7771477447147edd71007d7dee...eee..........g478.......d..ed77774474555555888888fffffff',
+      'fffffffff99988955558e..ddd4de.ddd77e..e55101ee...................d175...............d7.ed5115555888889ffffff',
+      'ffffffff999888555555558deede..74dee....45514..ee..e.........e....d7dde.................d411155558888889fffff',
+      'fb99fff999955555555515e..ede.ed4d......8111d.e7eeee.........e7de...................e55851115555588888899fff9',
+      '999999999958555555515...ed14e.e.........d7e..edeede..e.....eed77e............fe.58e..8111111555588888999ffff',
+      '99999999855557d417747de85814e.................e......e.....eddd7e......e9.....f.8114ee74411445555885899999ff',
+      '9999999985514d4d7...d1115e.........................eee......eed.............e....e511d77.747dd55558559999999',
+      '9999999555551777dd774111d...eee4...e...............eee.............gd......ee......50477..g77711555595999999',
+      '999888558..d.89911117d77d..70ee74..747.......e..e...e.............d00g....edd77d...d777777ddd77ddd5555599999',
+      '225555558....99941417g7d7dg70dd..e..dd.......7dee..........e747....77de...d77777g...dgd77d........5555599999',
+      '222222225....e984447d.dgddd744dd...d47447dddd4117.........7110047d...d44d.814777....ddd77d...g...g5555222222',
+      '552222222d....ee7777g.gg.....ee....d77d7ddgdddd44.........d04477d7g..d47d74dd7ddgg..dg.gdd...g...82222222222',
+      '522222252d...eee7477.gd......de....d77d7dggded744.........d4dd...d77747ddddg7777dg..dg.ddd...gd..92525522222',
+      '222dd57g1d...eee7771744dd....d.....gddd7dggg..g7d..........g....g101101114547741555dgd7ddd...g...74d7d752222',
+      '5527gddd7d...eee47e7dee77....dg....gddd7dg........ggddd........gd104700555558d89995d.ee.7d...dg...ddgd777822',
+      '..ddd........eee858ee7777....dd....d7dd7dg....8g.d77407........gg414400595858d855558eeddee...gd....g.dddd722',
+      '..de............f8..ee.e.....gg....d77ddd7...d7..gdd717ddd..d7.dg71471155599dd88888...7e.....d.......d7dd511',
+      'd.dee............8.................dddgdd77ddd7dd774417777d77dd7d40470159559dd88858...7e.....g..g..g.d7dd400',
+      'd.dee............8...................d77777774111441114d714114177114700555958d88888...7e.....g.....g.d7dd100',
+      'f.e.e............8....................g.d7ddd7744771114dd174155dg44d700585557d88888...7e..e..........d7gd501',
+      'bbbf...fffffff...8......................g7g...g77441114dd144154dd74dd10155587788858...7e....edefe.be.d99aaa9',
+      'bbbbb955111115...e......................g7dg.gd74440114441440747d74dg40155557d88888..f8ef8541011552255aaaaaa',
+      '1111115599bbbbfffb.....ff............ddgd7d...d74700000000111447d447d4015888dd89999aaaaa62100000000000011155',
+      '51111111559bbbbbbbb99999bbbfbbba9551111111157d7110000000000000001000000015599aaaaaaaaaaaaaaaa551000000000000',
+      'a62521110001555555555555555555555555111111000000000000000000000000000000000001155525155555511110010000000011',
+      '2566655255115555959a6555511111111111111111111111110000000000000000000000000000000000000000000111111111111111',
+      '255552525555555555555555555555155111111111111111111111110000000000110001111111551111111111111111111111111111',
+      '555652222222222555555555555999999995555555111111155555111111110000000001111111111111111111515555111112222222',
+      'aaaaa9659999999995995555599999999999555555555551111111100100000000001101111555555222222222222555521112222222',
+      'aaaaaa959bbbbbbbbbb95599999bb9999999955555555555555411100100000000001111555555525555555555999999951115222222',
+      'aaaaaaa69bbbbbbbbbbb55b99bbbbbbb9999888885588885555555555411000000111111555555555559555555599699951115556622',
+      'aaaaaabbbbbbbbabbbbb99999999999599999999999955555558555441110000111145559999999999999995559999aa6951559aaa66',
+      'ccaacbbccbbabbba6aa95595999aaaaaaaa6666aa9aaaa655555555511000000000114558999999999999b95559bbbbbaa955aaaaa66',
+      'aaaaaaaaaaababbaabbbbbbbbbbaaaaaaa99a99999999999999995555555510010115555999999999999b995549bbbbbbbbbbbbbbbba',
+      'aaabcaabbbbbbbbbcccbccbbbbbbbbaaaaaaaaaaaaa99999999995999999555555559999a69999aaaaaaaa99559aaabbba55aabbbaaa',
+      'cccccccbccccccccccccbccccbbbbbbbbbaaaaaaaaaaaa9999999999999999999aaaaaaaaaaaaaaaaaaaaaaaaaa66aa6665566aaa666',
+      'bbcciiccii.......iiicccbbbbbcbbbbccbbbbaaaaaaaaaa999999999955555999bbbbbaaaaaaaaaaaaaaaaaaaaaaaa6aaaa6666666',
+      'abbbccciici...........iccbbbcccbbbbbcccccbbabbaaa9995555595510000015555999a9aaaaaaaaaaaaaaaaaaaaaa66aaa66959',
+      'aaaaabbciii.........ibbiiiiiibbbbbbbbbbbbbbb9bbbba99959555555101100001159999aaaaaaaaaaaaaaaaaaaaaaaaaa5559bb',
+      'aaaaaaaabbcccicciiiii6aiiiicibbbbbb9b99b99999999999999995555555551555559999aaaaa66aaa6aa666aaaaaaa555559bbcc'
+    ]
+  };
+
+  /* 实景雪原·粒子：点阵数据是从那张画里离线采样好的，形状和画里的树完全一致，
+     但走完整粒子管线 —— 开场聚合、摊手散成星云、挂饰、烟花、手势视差全都通用 */
+  var picSprites = [], picBuilt = false;
+
+  function picBoost(c){
+    /* 先做 gamma 提亮，别让夜空里的点糊成一团黑；再拉一点饱和度，灯串才亮 */
+    return [c[0], c[1], c[2]];
+  }
+
+  function makePicDot(rgb){
+    var c = document.createElement('canvas');
+    c.width = c.height = 40;
+    var g = c.getContext('2d');
+    var h2 = 20;
+    var grd = g.createRadialGradient(h2, h2, 0, h2, h2, h2);
+    var rs = rgb[0] + ',' + rgb[1] + ',' + rgb[2];
+    grd.addColorStop(0, 'rgba(' + rs + ',1)');
+    grd.addColorStop(0.55, 'rgba(' + rs + ',0.95)');
+    grd.addColorStop(0.86, 'rgba(' + rs + ',0.42)');
+    grd.addColorStop(1, 'rgba(' + rs + ',0)');
+    g.fillStyle = grd;
+    g.beginPath();
+    g.arc(h2, h2, h2, 0, 6.2832);
+    g.fill();
+    return c;
+  }
+
+  function buildPicTree(){
+    pts = [];
+    picSprites = [];
+    picBuilt = false;
+    var GW = PIC_GRID.w, GH = PIC_GRID.h, AR = PIC_GRID.ar;
+    var i, ci;
+    for (i = 0; i < PIC_GRID.pal.length; i++){
+      var hx = PIC_GRID.pal[i];
+      picSprites.push(makePicDot([
+        parseInt(hx.substr(1, 2), 16),
+        parseInt(hx.substr(3, 2), 16),
+        parseInt(hx.substr(5, 2), 16)
+      ]));
+    }
+    /* 每个调色板的亮度，用来决定点的大小与透明度 */
+    var lumOf = [];
+    for (i = 0; i < PIC_GRID.pal.length; i++){
+      var h2 = PIC_GRID.pal[i];
+      lumOf.push((0.299 * parseInt(h2.substr(1, 2), 16) +
+                  0.587 * parseInt(h2.substr(3, 2), 16) +
+                  0.114 * parseInt(h2.substr(5, 2), 16)) / 255);
+    }
+    var step = W < 720 ? 2 : 1;
+    for (var yy = 0; yy < GH; yy += step){
+      var row = PIC_GRID.rows[yy];
+      for (var xx = 0; xx < GW; xx += step){
+        ci = row.charCodeAt(xx);
+        if (ci === 46) continue;                 /* '.' 空 */
+        ci = ci > 87 ? ci - 87 : ci - 48;        /* a-z -> 10.. / 0-9 -> 0.. */
+        if (ci < 0 || ci >= picSprites.length) continue;
+        var u = xx / (GW - 1), v = yy / (GH - 1);
+        var pxl = (u - 0.5) * 2 * AR;
+        var pyv = (0.5 - v) * 2;
+        var lm = lumOf[ci];
+        pts.push({
+          x: pxl, y: pyv, z: 0,
+          a: 0.80 + 0.20 * Math.min(1, lm * 1.6),
+          s: (W < 720 ? 0.0230 : 0.0145) + 0.0105 * lm,
+          si: ci, lum: lm,
+          tw: 1.2 + Math.random() * 4.2,
+          ph: Math.random() * 6.2832,
+          cc: pxl, ss: 0,
+          dg: (0.5 - pyv * 0.5) * 0.44,
+          dr: Math.random() * 0.42
+        });
+      }
+    }
+    picBuilt = !!pts.length;
+  }
+
   function buildTree(){
     var style = state.tree;
     var c = conf(), R = c.R, TURNS = c.TURNS;
     buildSolid();
+    if (c.picTree){ buildPicTree(); return; }
     if (c.solid){ pts = []; return; }
     var n = Math.round((W < 720 ? 4200 : 7600) * density * (state.pw || 1));
     var w = state.theme.colors.length;
@@ -2199,7 +2410,7 @@
     inertia = 0;
 
     /* 实景图模式：先看有没有点到树边的相框 */
-    if (conf().picture){
+    if (conf().picture || conf().picTree){
       var pfi = picFrameHit(e.clientX, e.clientY);
       if (pfi >= 0){
         var pf = picFrames[pfi];
@@ -3011,13 +3222,18 @@
 
     /* 旋转推进 */
     if (!dragging){
-      var base = (state.spin && !picMode) ? state.speed : 0;
+      var base = (state.spin && !picMode && !picTree) ? state.speed : 0;
       rot += (base + inertia) * dt;
       inertia *= Math.pow(0.93, dt * 60);
       if (Math.abs(inertia) < 0.002) inertia = 0;
     }
 
+    var picTree = !!conf().picTree;
     var S = treeScale() * camZoom;
+    if (picTree){
+      S = Math.min(H * 0.42, W * 0.74) * camZoom;
+      if (!picBuilt) buildPicTree();
+    }
 
     /* 摊手散开 / 握拳收拢：慢慢过渡，不跳变 */
     scatterHold += ((scatterWant ? 1 : 0) - scatterHold) * Math.min(1, dt * 2.2);
@@ -3030,6 +3246,7 @@
     }
     var cx = W / 2;
     var cy = treeCenterY(S);
+    if (picTree) cy = H * 0.505;
     /* 极轻的呼吸镜头：透视一直在微动，立体感更明显 */
     cy += Math.sin(t * 0.31) * S * 0.012 + Math.sin(t * 0.13 + 1.7) * S * 0.007;
 
@@ -3058,7 +3275,7 @@
     if (picMode) drawSnowPicture(t, ip, imode);
 
     /* 树身后压一层深色，把树从背景里"拔"出来 */
-    if (!picMode){
+    if (!picMode && !picTree){
     var core = ctx.createRadialGradient(cx, cy - S * 0.05, 0, cx, cy - S * 0.05, S * 1.5);
     core.addColorStop(0, 'rgba(0,0,0,.30)');
     core.addColorStop(0.6, 'rgba(0,0,0,.12)');
@@ -3094,9 +3311,10 @@
     ctx.fillRect(cx - S * 1.6, cy + S * 0.4, S * 3.2, S * 1.3);
     ctx.restore();
 
+    }
+
     /* 烟花（在树后面炸开） */
     drawFireworks();
-    }
 
     /* 恒星核 + 旋转轨道 */
     if (imode === 'core' && ip < 1){
@@ -3197,7 +3415,7 @@
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineWidth = state.tree === 'rosegold' ? 1.6 : 1;
     ctx.strokeStyle = hexA(state.theme.accent, strandA * Math.min(1, ip * 1.5));
-    if (!picMode && (!cfr.solid || cfr.solid === 'neon' || cfr.solid === 'fir' || cfr.solid === 'glass')){
+    if (!picMode && !picTree && (!cfr.solid || cfr.solid === 'neon' || cfr.solid === 'fir' || cfr.solid === 'glass')){
       for (var k = 0; k < strandN; k++){
       ctx.beginPath();
       for (i = 0; i <= 90; i++){
@@ -3263,7 +3481,8 @@
       giftHit = null;
     } else if (cfr.solid){
       drawSolidTree(cx, cy, S * solidSc, ca, sa, rEff, t, ip, solidA);
-    } else
+    } else {
+    if (picTree) ctx.globalCompositeOperation = 'source-over';
     for (i = 0; i < pts.length; i++){
       p = pts[i];
 
@@ -3423,30 +3642,40 @@
         ia *= 0.62 + 0.38 * (1 - spread);
       }
 
-      x = px0 * ca + pz0 * sa;
-      z = -px0 * sa + pz0 * ca;
-      per = CAM / (CAM - z);
-      depth = (z / cfr.R + 1) * 0.5;
+      if (picTree){
+        x = px0;
+        z = 0;
+        per = 1;
+        depth = 1;
+      } else {
+        x = px0 * ca + pz0 * sa;
+        z = -px0 * sa + pz0 * ca;
+        per = CAM / (CAM - z);
+        depth = (z / cfr.R + 1) * 0.5;
+      }
       var twinkle = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * p.tw + p.ph), 2);
       /* 立体感：越靠前越亮越大，越靠后越暗越小（体积感 + 空气透视） */
-      var vol = Math.pow(depth, 1.3);
-      var alpha = (0.16 + 0.84 * vol) * twinkle * p.a * ia;
-      var size = p.s * S * per * (0.40 + 0.95 * Math.pow(depth, 0.85)) * musPulse;
+      var vol = picTree ? 1 : Math.pow(depth, 1.3);
+      var alpha = (picTree ? 0.62 : 0.16 + 0.84 * vol) * twinkle * p.a * ia;
+      var size = picTree ? p.s * S * musPulse : p.s * S * per * (0.40 + 0.95 * Math.pow(depth, 0.85)) * musPulse;
       if (size < 0.6) continue;
       /* 相机轻度俯视：远侧抬高、近侧压低，树底自然压成一个椭圆，锥体就立起来了 */
       sx = cx + x * S * per;
       sy = cy - py0 * S * per + (z / cfr.R) * S * camPitch;
+      if (picTree) sx += picPanTarget();
       /* 左前方打光：按表面朝向算明暗，树一转，亮面就跟着走，体积感最直接 */
       var nxv = x / cfr.R, nzv = Math.max(-1, Math.min(1, z / cfr.R));
-      var lit = 0.72 + 0.34 * Math.max(0, nxv * -0.6 + nzv * 0.8);
-      lit *= 0.74 + 0.30 * (p.y * 0.5 + 0.5);   /* 越靠树顶越亮，根部偏暗 */
+      var lit = picTree ? 1 : (0.72 + 0.34 * Math.max(0, nxv * -0.6 + nzv * 0.8));
+      if (!picTree) lit *= 0.74 + 0.30 * (p.y * 0.5 + 0.5);   /* 越靠树顶越亮，根部偏暗 */
       alpha *= lit;
+      var spr = (p.si !== undefined) ? picSprites[p.si] : sprites[p.ci];
+      if (!spr) continue;
       ctx.globalAlpha = Math.min(1, alpha);
-      ctx.drawImage(sprites[p.ci], sx - size / 2, sy - size / 2, size, size);
+      ctx.drawImage(spr, sx - size / 2, sy - size / 2, size, size);
       /* 前侧的点带一圈柔光，像真的在发光 */
-      if (depth > 0.78 && (i % 3 === 0)){
+      if ((depth > 0.78 || picTree) && (i % 3 === 0)){
         ctx.globalAlpha = Math.min(0.5, alpha * 0.16);
-        ctx.drawImage(sprites[p.ci], sx - size * 1.15, sy - size * 1.15, size * 2.3, size * 2.3);
+        ctx.drawImage(spr, sx - size * 1.15, sy - size * 1.15, size * 2.3, size * 2.3);
       }
       /* 光门里飞出来的那一段带一点拖尾，看着像被吸出来 */
       if (imode === 'portal' && ip < 1 && (i % 2 === 0) && px0 !== undefined){
@@ -3457,8 +3686,14 @@
       }
     }
 
+    }
+
+    if (picTree){
+      drawPhotoFrames(t, cx, cy, S, picPanTarget(), spread);
+    }
+
     /* 树底与地面的接触环：树真正"站"在地面上 */
-    if (!cfr.solid && ip > 0.35){
+    if (!cfr.solid && !picTree && ip > 0.35){
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 1;
       ctx.strokeStyle = hexA(state.theme.accent, 0.20 * Math.min(1, (ip - 0.35) * 2));
@@ -3470,7 +3705,7 @@
 
     /* 树下礼盒：点开是对方留的那句话 */
     giftHit = null;
-    if (state.gift && !picMode){
+    if (state.gift && !picMode && !picTree){
       var gb = S * 0.215, gh = gb * 0.80;
       var gx = cx + S * 0.40, gby = cy + S * 1.0 + S * 0.015;
       var openK = (imode === 'gift' && ip < 1) ? Math.min(1, ip / 0.42) : 0;
@@ -4963,7 +5198,7 @@
   function pinchPhoto(){
     if (lightbox.classList.contains('open')) return true;
     /* 实景图款：没有挂在树上的照片，就直接从相框照片里召唤 */
-    if (conf().picture){
+    if (conf().picture || conf().picTree){
       var pp = [];
       for (var q = 0; q < photoLib.length; q++){
         if (photoLib[q] && photoLib[q].im) pp.push(photoLib[q].im);
@@ -5129,18 +5364,18 @@
       if (gesture.openN >= 3 && !scatterWant){
         scatterWant = true;
         gesture.lastShape = now;
-        gestureHudShow('open', conf().picture ? '手掌张开 · 画面碎成星屑' : '手掌张开 · 散成星云', '握拳就收拢');
+        gestureHudShow('open', (conf().picture || conf().picTree) ? '手掌张开 · 画面碎成星屑' : '手掌张开 · 散成星云', '握拳就收拢');
       }
     } else if (ext === 0 && !pinch){
       gesture.fistN++; gesture.openN = 0;
       if (gesture.fistN >= 3 && scatterWant){
         scatterWant = false;
         gesture.lastShape = now;
-        gestureHudShow('fist', conf().picture ? '握拳 · 收拢成画' : '握拳 · 收拢成树', '');
+        gestureHudShow('fist', (conf().picture || conf().picTree) ? '握拳 · 收拢成画' : '握拳 · 收拢成树', '');
       }
     } else {
       gesture.openN = 0; gesture.fistN = 0;
-      if (!pinch && Math.abs(cx - 0.5) > 0.07) gestureHudShow('rot', conf().picture ? '左右移动手 · 画面跟着滑' : '移动手 · 树跟着转', '');
+      if (!pinch && Math.abs(cx - 0.5) > 0.07) gestureHudShow('rot', (conf().picture || conf().picTree) ? '左右移动手 · 画面跟着滑' : '移动手 · 树跟着转', '');
     }
 
     /* 手绕一圈：环视一整圈 */
