@@ -13,9 +13,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch page
         run: |
-          curl -fL --retry 3 --retry-delay 2 -o index.html "https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/ZMqPbYz6OoRi8xxN0JMcnNsTnnh"
+          curl -fL --retry 3 --retry-delay 2 -o index.html "https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/Jjg4b1556od2rvxYOIFcWuDtnGe"
           ls -l index.html
-          head -c 60 index.html
       - name: Commit
         run: |
           git config user.name "page-bot"
