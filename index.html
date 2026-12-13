@@ -1022,7 +1022,7 @@
   }
 
   function addOrnament(im, key, round, shape){
-    if (state.orns.length >= 20){ showToast('树上最多挂 20 个，点挂饰可取下'); return; }
+    if (state.orns.length >= 30){ showToast('树上最多挂 30 个，点挂饰可取下'); return; }
     var u = 0.16 + Math.random() * 0.76;
     var ang = Math.random() * Math.PI * 2;
     var r = treeRadius(u) * 0.96;
@@ -1116,7 +1116,7 @@
       ctx.shadowBlur = 0;
     } else {
       ctx.shadowColor = hexA(state.theme.accent, 0.40);
-      ctx.shadowBlur = w * 0.26;
+      ctx.shadowBlur = state.orns.length > 14 ? w * 0.10 : w * 0.26;
       ctx.drawImage(o.im, -w / 2, -w / 2, w, w);
     }
     ctx.restore();
@@ -3779,15 +3779,38 @@
     })();
   });
 
+  /* 默认状态：整棵树挂满饰品 */
+  function fillTreeOrnaments(total){
+    if (state.orns.length) return;
+    var N = total || 22, gold = 2.399963;
+    for (var i = 0; i < N; i++){
+      var set = ORN_SETS[i % ORN_SETS.length];
+      var u = 0.05 + ((i + 0.5) / N) * 0.86;
+      var ang = i * gold;
+      var r = treeRadius(u) * (0.88 + Math.random() * 0.14);
+      state.orns.push({
+        im: ornImage(set.id, set.url), key: set.id, round: false, shape: '',
+        x: Math.cos(ang) * r,
+        y: 1 - 2 * u,
+        z: Math.sin(ang) * r,
+        s: 0.095 + Math.random() * 0.045,
+        scale: 1.5,
+        ph: Math.random() * 6.2832,
+        sx: 0, sy: 0, px: 0, swing: 0, depthZ: 0
+      });
+    }
+    updateOrnCount();
+  }
+
   document.getElementById('ornFill').addEventListener('click', function(){
     var guard = 0, p;
-    while (state.orns.length < 8 && guard < 40){
+    while (state.orns.length < 22 && guard < 60){
       p = ORN_SETS[Math.floor(Math.random() * ORN_SETS.length)];
       addOrnament(ornImage(p.id, p.url), p.id);
       guard++;
     }
     updateOrnCount();
-    showToast('已随机挂上 8 个挂饰');
+    showToast('已把树挂满饰品');
   });
 
   document.getElementById('ornClear').addEventListener('click', function(){
@@ -4425,15 +4448,16 @@
     syncGestureChips('off');
   }
 
-  /* 捏住召唤：照片、松果、铃铛这些挂饰都算，每次换一个不同的 */
+  /* 捏住召唤：只弹你自己上传的照片，每次换一张不同的 */
   function pinchPhoto(){
     if (lightbox.classList.contains('open')) return true;
     var pool = [];
     for (var i = 0; i < state.orns.length; i++){
-      if (state.orns[i].im) pool.push(i);
+      var o = state.orns[i];
+      if (o.im && (o.round || (o.key && o.key.indexOf('photo_') === 0))) pool.push(i);
     }
     if (!pool.length){
-      showToast('树上还没挂东西，先在面板里挑几个挂饰或照片');
+      showToast('先上传几张照片挂上树，捏合就能召唤');
       return false;
     }
     var pick = pool[Math.floor(Math.random() * pool.length)];
@@ -4934,6 +4958,7 @@
     buildBg();
     applyTheme();
     if (shared) restoreShared(shared);
+    else fillTreeOrnaments(22);
     if (state.openStyle === 'envelope'){
       /* 先停在信封上，等拆开再放树的开场动画 */
       intro.active = false;
