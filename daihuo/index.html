@@ -5,26 +5,253 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>数字人带货短视频智能体</title>
 <link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC:wght@300;400;500;700;900&display=swap">
-<style>
-  :root{
-    --brand:#ff4d2e;
-    --brand2:#ff7a3d;
-    --grad:linear-gradient(135deg,#ff6a3d 0%,#ff3d68 100%);
-    --bg:#f6f7fb;
-    --card:#ffffff;
-    --text:#1c2230;
-    --muted:#6b7280;
-    --line:#eceef3;
-    --ok:#16a34a;
-    --radius:18px;
-    --shadow:0 8px 28px rgba(28,34,48,.08);
-  }
-  *{box-sizing:border-box;margin:0;padding:0}
-  html,body{height:100%}
-  body{font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
-</style>
+<link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
-<publish-placeholder></publish-placeholder>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="logo">
+      <div class="logo-badge">▶</div>
+      <span>数字人带货短视频智能体</span>
+      <span class="tag">人物口播 · 成片原型</span>
+    </div>
+    <nav class="topbar-nav" id="topNav">
+      <button data-step="1">① 门店素材</button>
+      <button data-step="2">② 带货人形象</button>
+      <button data-step="3">③ 推广词</button>
+      <button data-step="4">④ 生成视频</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="steps" id="stepPills"></div>
+
+  <!-- ============ 视图 1：门店信息与素材 ============ -->
+  <section id="view1">
+    <div class="card">
+      <h2><span>门店基础信息</span></h2>
+      <p class="sub"><span>填写门店与主打产品信息，越具体，生成的带货口播越有说服力。</span></p>
+      <div class="grid-form">
+        <div class="field">
+          <label><span>门店名称</span><span class="req"> *</span></label>
+          <input id="inName" placeholder="例如：老巷口炭火烤肉（厦门湖里店）">
+        </div>
+        <div class="field">
+          <label><span>经营品类</span></label>
+          <select id="inCategory">
+            <option>餐饮美食</option><option>丽人美妆</option><option>服饰鞋包</option>
+            <option>家居生活</option><option>休闲娱乐</option><option>亲子宠物</option>
+            <option>零售百货</option><option>其他</option>
+          </select>
+        </div>
+        <div class="field">
+          <label><span>门店地址</span></label>
+          <input id="inAddress" placeholder="例如：厦门市湖里区枋湖路 XX 号">
+        </div>
+        <div class="field">
+          <label><span>联系方式 / 团购链接</span></label>
+          <input id="inContact" placeholder="电话、微信或团购券链接">
+        </div>
+        <div class="field full">
+          <label><span>主打产品 / 服务</span></label>
+          <textarea id="inProduct" placeholder="例如：招牌炭火烤肉、秘制腌肉、双人套餐含生菜自助与饮料"></textarea>
+        </div>
+        <div class="field full">
+          <label><span>价格与优惠（口播用长文案）</span></label>
+          <textarea id="inOffer" placeholder="例如：双人烤肉套餐 128 元，开业前三天全场 8.8 折，送酸梅汤一扎"></textarea>
+        </div>
+        <div class="field">
+          <label><span>顶部价格钩子贴片</span></label>
+          <input id="inPriceTag" placeholder="例如：9.9元工作餐">
+        </div>
+        <div class="field">
+          <label><span>右侧权益贴片</span></label>
+          <input id="inBenefitTag" placeholder="例如：香茅水无限续">
+        </div>
+        <div class="field full">
+          <label><span>目标客群</span></label>
+          <input id="inAudience" placeholder="例如：年轻情侣、闺蜜聚餐、上班族周末放松">
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span>核心卖点</span></h2>
+      <p class="sub"><span>点选最贴合门店的卖点标签，也可以在下方补充自定义卖点。</span></p>
+      <div class="chips" id="sellChips"></div>
+      <div class="custom-add" style="margin-top:14px">
+        <input id="inCustomSell" placeholder="自定义卖点，回车添加，例如“营业到凌晨两点”">
+        <button class="btn btn-line" id="btnAddSell"><span>添加</span></button>
+      </div>
+      <div class="chips" id="customSellList" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card">
+      <h2><span>门店素材图片</span></h2>
+      <p class="sub"><span>按镜头顺序上传素材：① 门头/外景 ② 菜品全貌 ③ 菜品特写/细节 ④ 环境氛围空镜 ⑤ 就餐体验/甜品画面；作为混剪与画面参考。图片仅在本地浏览器预览，不会上传服务器。</span></p>
+      <div class="upload-zone" id="uploadZone">
+        <div class="big">🖼️</div>
+        <p><span>点击选择或拖拽图片到此处</span></p>
+        <p class="hint"><span>支持 JPG / PNG，建议按上面 5 个镜头各备 1 张</span></p>
+        <input type="file" id="fileInput" accept="image/*" multiple hidden>
+      </div>
+      <div class="img-list" id="imgList"></div>
+    </div>
+
+    <div class="actions-bar">
+      <span></span>
+      <button class="btn btn-primary" id="toStep2"><span>下一步：上传带货人形象 →</span></button>
+    </div>
+  </section>
+
+  <!-- ============ 视图 2：带货人形象 ============ -->
+  <section id="view2" hidden>
+    <div class="card">
+      <h2><span>带货人形象设置</span></h2>
+      <p class="sub"><span>上传人物正面形象照，作为数字人口播的出镜形象；设定称呼、身份与人设语气，让口播更贴合门店调性。</span></p>
+      <div class="persona-layout">
+        <div class="avatar-col">
+          <div class="avatar-frame" id="avatarFrame">
+            <div class="ph"><span>尚未上传<br>人物形象照</span></div>
+          </div>
+          <div class="custom-add" style="margin-top:0">
+            <input type="file" id="personaInput" accept="image/*" hidden>
+            <button class="btn btn-line" id="btnAvatarUpload" style="flex:1;justify-content:center"><span>📷 上传形象照</span></button>
+          </div>
+          <div class="hint"><span>建议正面清晰、光线充足、半身出镜；可再补 1–2 张辅助角度。</span></div>
+        </div>
+        <div class="role-block">
+          <div class="grid-form">
+            <div class="field">
+              <label><span>带货人称呼 / 昵称</span></label>
+              <input id="inPersonaName" placeholder="例如：小乐、店主阿姐、探门店长">
+            </div>
+            <div class="field">
+              <label><span>口播语气</span></label>
+              <select id="inTone">
+                <option>热情活泼</option><option>专业可信</option><option>亲切唠嗑</option><option>干练利落</option>
+              </select>
+            </div>
+          </div>
+          <div class="field" style="margin-top:4px">
+            <label><span>身份角色</span></label>
+            <div class="chips" id="roleChips"></div>
+          </div>
+          <div class="grid-form" style="margin-top:4px">
+            <div class="field">
+              <label><span>搭档称呼（探店双人风选填）</span></label>
+              <input id="inPersona2Name" placeholder="例如：店员小柚、老板搭档">
+            </div>
+            <div class="field">
+              <label><span>搭档身份</span></label>
+              <select id="inPersona2Role">
+                <option>搭档店员</option><option>门店老板</option><option>同行好友</option><option>顾客同伴</option>
+              </select>
+            </div>
+          </div>
+          <div class="field full">
+            <label><span>形象与着装备注（选填）</span></label>
+            <textarea id="inPersonaNote" placeholder="例如：穿门店围裙、扎马尾、背景为店内吧台；用于数字人形象与场景还原"></textarea>
+          </div>
+          <div class="img-list" id="personaList" style="margin-top:4px"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="actions-bar">
+      <button class="btn btn-ghost" id="backTo1"><span>← 返回修改门店信息</span></button>
+      <button class="btn btn-primary" id="toStep3"><span>下一步：挑选推广词 →</span></button>
+    </div>
+  </section>
+
+  <!-- ============ 视图 3：热门推广词 ============ -->
+  <section id="view3" hidden>
+    <div class="card">
+      <h2><span>热门推广词库</span></h2>
+      <p class="sub"><span>已按门店品类推荐高热度带货话术；勾选后会自动进入口播脚本。当前为内置示例词库，接入后端后可替换为实时抓取的平台热词。</span></p>
+      <div class="word-toolbar">
+        <div class="scene-tabs" id="sceneTabs"></div>
+      </div>
+      <div class="word-grid" id="wordGrid"></div>
+    </div>
+
+    <div class="picked-box">
+      <h3><span>已选用推广词（用于脚本）</span></h3>
+      <div class="picked-list" id="pickedList"></div>
+      <div class="custom-add">
+        <input id="inCustomWord" placeholder="手动输入一条推广词，回车加入">
+        <button class="btn btn-line" id="btnAddWord"><span>加入</span></button>
+      </div>
+    </div>
+
+    <div class="actions-bar" style="margin-top:18px">
+      <button class="btn btn-ghost" id="backTo2"><span>← 返回带货人形象</span></button>
+      <button class="btn btn-primary" id="toStep4"><span>下一步：生成带货视频 →</span></button>
+    </div>
+  </section>
+
+  <!-- ============ 视图 4：生成视频 ============ -->
+  <section id="view4" hidden>
+    <div class="card">
+      <h2><span>成片设置</span></h2>
+      <p class="sub"><span>选择成片模式、时长与包装选项，智能体将结合门店信息、带货人形象与推广词生成口播脚本，并创建数字人口播视频任务。</span></p>
+      <div class="note"><span>⚠️ 当前网页在浏览器本地合成的是「分镜画面 + 字幕 + 贴片」的无声预览片：口播人声、数字人对口型、商用授权 BGM 需由后端任务生成；把脚本、形象与素材通过「导出对接工单」交给后端即可产出带人声的完整成片。本地上传的 BGM 文件可直接混入预览片音轨。</span></div>
+      <div class="opt-row">
+        <div class="opt-group">
+          <span class="lbl"><span>成片模板</span></span>
+          <div class="chips" id="templateChips"></div>
+        </div>
+        <div class="opt-group">
+          <span class="lbl"><span>成片模式</span></span>
+          <div class="chips" id="modeChips"></div>
+        </div>
+        <div class="opt-group">
+          <span class="lbl"><span>成片时长</span></span>
+          <div class="chips" id="durationChips"></div>
+        </div>
+        <div class="opt-group">
+          <span class="lbl"><span>包装选项</span></span>
+          <div class="switch-row">
+            <label class="toggle"><input type="checkbox" id="optSubtitle" checked><span>口播字幕</span></label>
+            <label class="toggle"><input type="checkbox" id="optBgm" checked><span>背景音乐</span></label>
+            <label class="toggle"><input type="checkbox" id="optMater" checked><span>穿插门店素材</span></label>
+          </div>
+        </div>
+      </div>
+      <div class="opt-row" style="margin-top:20px">
+        <div class="opt-group">
+          <span class="lbl"><span>配音设置（浏览器试听）</span></span>
+          <div class="voice-row">
+            <select id="voiceSelect"><option value="">系统默认音色</option></select>
+            <span>语速</span>
+            <input type="range" id="voiceRate" min="0.8" max="1.3" step="0.1" value="1">
+            <span class="rate-val" id="rateVal">1.0</span>
+            <button class="btn btn-line btn-sm" id="btnSpeak"><span>🔊 试听口播</span></button>
+            <button class="btn btn-ghost btn-sm" id="btnStopSpeak"><span>停止</span></button>
+          </div>
+        </div>
+        <div class="opt-group">
+          <span class="lbl"><span>背景音乐（免版权曲库 / 本地上传）</span></span>
+          <div class="bgm-grid" id="bgmGrid"></div>
+          <div class="bgm-upload">
+            <button class="btn btn-line btn-sm" id="btnBgmUpload"><span>🎵 上传本地音乐</span></button>
+            <input type="file" id="bgmFileInput" accept="audio/*" hidden>
+            <span id="bgmFileChip"></span>
+          </div>
+        </div>
+      </div>
+      <button class="btn btn-primary" id="btnGenerate"><span>✨ 生成口播脚本并创建视频任务</span></button>
+      <div class="note"><span>说明：配音试听调用浏览器系统语音，仅用于预览，不会录入成片；成片配音需接入 TTS 语音合成模型。曲库为免版权占位条目，接入授权音频源后可播放；本地上传的音乐会在合成时循环压低音量混入视频音轨。数字人对口型真人出镜仍需对接后端数字人 / 文生视频模型。</span></div>
+    </div>
+
+    <div id="resultArea"></div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script src="assets/app.js"></script>
 </body>
 </html>
