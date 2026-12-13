@@ -2343,7 +2343,37 @@
   var picFrames = [];
 
   var snowGrad = null;
-  function drawSnowPicture(t){
+
+  /* 手势/拖动最后都落在 rot 上：这里把转角换成横向视差，树（整张画）就会随手滑动 */
+  function picPanTarget(){
+    return Math.sin(rot * 0.9) * W * 0.115;
+  }
+
+  function picRevealOf(ip, imode){
+    if (ip >= 1) return { clip: 'none', k: 1, a: 1 };
+    var e = 1 - Math.pow(1 - ip, 2.0);
+    if (imode === 'core' || imode === 'blast' || imode === 'nova' || imode === 'confetti' ||
+        imode === 'portal' || imode === 'freeze' || imode === 'gather'){
+      return { clip: 'circle', k: e, a: Math.min(1, 0.35 + ip * 2.0) };
+    }
+    if (imode === 'rings' || imode === 'snow' || imode === 'gift'){
+      return { clip: 'band', k: e, a: 1 };
+    }
+    if (imode === 'stream' || imode === 'sweep' || imode === 'spin' || imode === 'orbit' ||
+        imode === 'ribbon' || imode === 'cascade'){
+      return { clip: 'wipe', k: e, a: 1 };
+    }
+    if (imode === 'flare' || imode === 'thunder'){
+      return { clip: 'rotwipe', k: e, a: 1 };
+    }
+    return { clip: 'none', k: 1, a: 0.18 + 0.82 * e };
+  }
+
+  function drawSnowPicture(t, ip, imode){
+    var pan = picPanTarget();
+    var sp = scatterHold;
+    ctx.globalCompositeOperation = 'source-over';
+
     if (!snowPicEl || !snowPicEl.naturalWidth){
       /* 图还没解码完：先铺一层夜蓝夜空，别让画面空着 */
       if (!snowGrad){
@@ -2352,23 +2382,74 @@
         snowGrad.addColorStop(0.55, '#0d2136');
         snowGrad.addColorStop(1, '#1b3450');
       }
-      ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
       ctx.fillStyle = snowGrad;
       ctx.fillRect(0, 0, W, H);
       return;
     }
+
+    var p = ip >= 1 ? 1 : ip;
+    var zoom = 1.10 - 0.10 * (1 - Math.pow(1 - p, 2.2));
     var iw = snowPicEl.naturalWidth, ih = snowPicEl.naturalHeight;
-    var k = Math.max(W / iw, H / ih) * 1.02;
+    var k = Math.max(W / iw, H / ih) * 1.02 * zoom;
     var dw = iw * k, dh = ih * k;
-    var br = 1 + Math.sin(t * 0.35) * 0.006;
-    ctx.globalCompositeOperation = 'source-over';
+    var dx = (W - dw) / 2 + pan * 0.55;
+    var dy = (H - dh) / 2 + Math.sin(t * 0.4) * H * 0.004;
+    var rv = picRevealOf(ip, imode);
+
+    /* 摊手：整张画碎成方块飞散 */
+    if (sp > 0.015){
+      var cols = 9, rows = 6;
+      var tw = dw / cols, th2 = dh / rows;
+      var mx0 = dx + dw / 2, my0 = dy + dh / 2;
+      for (var ry = 0; ry < rows; ry++){
+        for (var rx = 0; rx < cols; rx++){
+          var tx = dx + rx * tw, ty = dy + ry * th2;
+          var mx = tx + tw / 2 - mx0, my = ty + th2 / 2 - my0;
+          var dist = Math.min(1, Math.sqrt(mx * mx + my * my) / (Math.max(W, H) * 0.45));
+          var off = sp * (0.42 + dist * 1.15);
+          var sc2 = 1 - sp * 0.10;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, rv.a * (1 - sp * (0.35 + dist * 0.55)));
+          ctx.translate(tx + tw / 2 + mx * off, ty + th2 / 2 + my * off + sp * dist * H * 0.05);
+          ctx.rotate(sp * (mx >= 0 ? 1 : -1) * (0.06 + dist * 0.34));
+          ctx.drawImage(snowPicEl,
+            rx * iw / cols, ry * ih / rows, iw / cols, ih / rows,
+            -tw / 2 * sc2 - 0.5, -th2 / 2 * sc2 - 0.5, tw * sc2 + 1, th2 * sc2 + 1);
+          ctx.restore();
+        }
+      }
+      return;
+    }
+
+    /* 开场显影：按开场款式决定从哪儿长出来 */
+    ctx.save();
+    if (rv.clip !== 'none'){
+      var ccx = W / 2 + pan * 0.55, ccy = H * 0.52;
+      ctx.beginPath();
+      if (rv.clip === 'circle'){
+        ctx.arc(ccx, ccy, Math.max(1, rv.k * Math.sqrt(W * W + H * H) * 0.72), 0, 6.2832);
+      } else if (rv.clip === 'band'){
+        ctx.rect(0, H * (1 - rv.k) - 2, W, H * rv.k + 4);
+      } else if (rv.clip === 'wipe'){
+        var ww = Math.max(1, rv.k * W);
+        ctx.rect(ccx - ww / 2, -2, ww, H + 4);
+      } else {
+        ctx.translate(ccx, ccy);
+        ctx.rotate(-0.34);
+        var rw = Math.max(1, rv.k * W * 0.78);
+        ctx.rect(-rw, -H, rw * 2, H * 2);
+      }
+      ctx.clip();
+    }
+    ctx.globalAlpha = rv.a;
+    ctx.drawImage(snowPicEl, dx, dy, dw, dh);
+    ctx.restore();
     ctx.globalAlpha = 1;
-    ctx.drawImage(snowPicEl,
-      (W - dw * br) / 2, (H - dh * br) / 2, dw * br, dh * br);
   }
 
-  function drawPhotoFrames(t, cx, cy, S){
+  function drawPhotoFrames(t, cx, cy, S, pan, sp){
+    pan = pan || 0; sp = sp || 0;
     picFrames = [];
     var base = Math.min(W, H);
     var slots = [
@@ -2384,9 +2465,15 @@
       var fx = W * sl.rx, fy = H * sl.ry + bobY;
       fx = Math.min(Math.max(fx, fw * 0.56), W - fw * 0.56);
       fy = Math.min(Math.max(fy, fh * 0.56 + 8), H - fh * 0.56 - 8);
+      fx += pan * 0.95;
+      if (sp > 0.001){
+        fx += (fx - W / 2) * sp * 0.85;
+        fy += (fy - H / 2) * sp * 0.55;
+      }
       ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - sp * 1.02);
       ctx.translate(fx, fy);
-      ctx.rotate(sl.rot + Math.sin(t * 0.5 + sl.ph) * 0.012);
+      ctx.rotate(sl.rot + Math.sin(t * 0.5 + sl.ph) * 0.012 + sp * 0.42 * (i % 2 ? 1 : -1));
 
       /* 卡片阴影 */
       ctx.globalCompositeOperation = 'source-over';
@@ -2907,6 +2994,7 @@
     if (imode === 'gift' && ip < 0.55) flash = Math.max(flash, 0.26 * Math.max(0, 1 - ip * 1.9));
     if (thFlash > 0) flash = Math.max(flash, thFlash * 0.34);
 
+    var picMode = !!conf().picture;
     var ornA = ip < 0.5 ? 0 : Math.min(1, (ip - 0.5) / 0.4);
     if (picMode) ornA = 0;
     var starA = ip < 0.62 ? 0 : Math.min(1, (ip - 0.62) / 0.3);
@@ -2923,7 +3011,7 @@
 
     /* 旋转推进 */
     if (!dragging){
-      var base = state.spin ? state.speed : 0;
+      var base = (state.spin && !picMode) ? state.speed : 0;
       rot += (base + inertia) * dt;
       inertia *= Math.pow(0.93, dt * 60);
       if (Math.abs(inertia) < 0.002) inertia = 0;
@@ -2957,8 +3045,6 @@
 
     view.cx = cx; view.cy = cy; view.S = S; view.ca = ca; view.sa = sa; view.R = conf().R;
 
-    var picMode = !!conf().picture;
-
     /* 背景 */
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
@@ -2969,7 +3055,7 @@
       ctx.drawImage(bg, 0, 0, W, H);
     }
     if (conf().scene === 'aurora') drawAuroraScene(cx, cy, S, t);
-    if (picMode) drawSnowPicture(t);
+    if (picMode) drawSnowPicture(t, ip, imode);
 
     /* 树身后压一层深色，把树从背景里"拔"出来 */
     if (!picMode){
@@ -3173,7 +3259,7 @@
     }
     if (picMode){
       /* 实景图模式：树和装饰都在画里，只叠自己的相框 */
-      drawPhotoFrames(t, cx, cy, S);
+      drawPhotoFrames(t, cx, cy, S, picPanTarget(), scatterHold);
       giftHit = null;
     } else if (cfr.solid){
       drawSolidTree(cx, cy, S * solidSc, ca, sa, rEff, t, ip, solidA);
@@ -4876,6 +4962,25 @@
   /* 捏住召唤：只弹你自己上传的照片，每次换一张不同的 */
   function pinchPhoto(){
     if (lightbox.classList.contains('open')) return true;
+    /* 实景图款：没有挂在树上的照片，就直接从相框照片里召唤 */
+    if (conf().picture){
+      var pp = [];
+      for (var q = 0; q < photoLib.length; q++){
+        if (photoLib[q] && photoLib[q].im) pp.push(photoLib[q].im);
+      }
+      if (!pp.length){
+        showToast('点树边的空相框上传照片，捏合就能召唤');
+        return false;
+      }
+      var pk = Math.floor(Math.random() * pp.length);
+      if (pp.length > 1){
+        var g3 = 0;
+        while (pk === gesture.picPhotoIdx && g3++ < 8) pk = Math.floor(Math.random() * pp.length);
+      }
+      gesture.picPhotoIdx = pk;
+      openFramePhoto(pp[pk]);
+      return true;
+    }
     var pool = [];
     for (var i = 0; i < state.orns.length; i++){
       var o = state.orns[i];
@@ -5024,18 +5129,18 @@
       if (gesture.openN >= 3 && !scatterWant){
         scatterWant = true;
         gesture.lastShape = now;
-        gestureHudShow('open', '手掌张开 · 散成星云', '握拳就收拢');
+        gestureHudShow('open', conf().picture ? '手掌张开 · 画面碎成星屑' : '手掌张开 · 散成星云', '握拳就收拢');
       }
     } else if (ext === 0 && !pinch){
       gesture.fistN++; gesture.openN = 0;
       if (gesture.fistN >= 3 && scatterWant){
         scatterWant = false;
         gesture.lastShape = now;
-        gestureHudShow('fist', '握拳 · 收拢成树', '');
+        gestureHudShow('fist', conf().picture ? '握拳 · 收拢成画' : '握拳 · 收拢成树', '');
       }
     } else {
       gesture.openN = 0; gesture.fistN = 0;
-      if (!pinch && Math.abs(cx - 0.5) > 0.07) gestureHudShow('rot', '移动手 · 树跟着转', '');
+      if (!pinch && Math.abs(cx - 0.5) > 0.07) gestureHudShow('rot', conf().picture ? '左右移动手 · 画面跟着滑' : '移动手 · 树跟着转', '');
     }
 
     /* 手绕一圈：环视一整圈 */
