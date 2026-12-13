@@ -509,6 +509,10 @@
   .plib-item.on::after{content:'已选';position:absolute;left:0;right:0;bottom:0;font-size:9px;line-height:13px;text-align:center;background:rgba(214,181,110,.9);color:#1b1409;font-weight:700;}
   .gesture-box{display:none;gap:12px;align-items:center;margin-top:12px;}
   .gesture-box.on{display:flex;}
+  #handDots{display:none;position:fixed;left:14px;bottom:calc(16px + env(safe-area-inset-bottom,0px));
+    width:112px;height:84px;z-index:36;pointer-events:none;}
+  #handDots.on{display:block;}
+  @media(max-width:899px){#handDots{width:88px;height:66px;left:12px;bottom:calc(104px + env(safe-area-inset-bottom,0px));}}
   /* 开启后画面移到左下角，做成一面小镜子，能看到自己对动作 */
   #gestureVideo.cam-live{
     position:fixed;left:14px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:35;
@@ -618,6 +622,7 @@
 <div class="note" id="note"></div>
 
 <div class="gesture-pill" id="gesturePill"><i></i><span>隔空控树中 · 点这里关闭</span></div>
+<canvas id="handDots" width="240" height="180"></canvas>
 <div class="gesture-hud" id="gestureHud"><i></i><span id="gestureHudTxt"></span><em id="gestureHudTip"></em></div>
 <button class="fab" id="openPanel">✦ 定制我的圣诞树</button>
 
@@ -867,7 +872,7 @@
     <div class="gesture-box" id="gestureBox" aria-hidden="true">
       <video id="gestureVideo" playsinline muted></video>
       <div class="gesture-msg">
-        <b>左右移动转树 · 摊手散开 · 握拳收拢 · 捏住出照片 · 绕圈环视</b>
+        <b>移动手转树 · 手掌张开散开 · 握拳收拢 · 捏合出照片 · 绕圈环视</b>
         <span>只保留这五个动作，认一个算一个，不会互相抢。</span>
         <span>左下角小窗就是摄像头画面，能看见自己，方便对着做动作。</span>
         <span class="gesture-tip">画面只在本机识别，不上传、不录制。</span>
@@ -910,6 +915,7 @@
   </div>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
 <script>
 (function(){
   "use strict";
@@ -4353,7 +4359,7 @@
   var gesture = {
     on: false, stream: null, raf: 0, prev: null, lastCx: null, lastCy: null,
     idle: 0, lastT: 0, vx: 0, angAcc: 0, lastAng: null, frames: 0, pinchHits: 0,
-    lastShape: 0, lastPinch: 0, pinchT: 0, lastOrbit: 0, lastPhoto: -1, photoHold: false, movedAt: 0, hudAt: {}, hudTimer: 0
+    lastShape: 0, lastPinch: 0, pinchT: 0, lastOrbit: 0, lastPhoto: -1, photoHold: false, movedAt: 0, pinchN: 0, engine: 'light', handReady: false, openN: 0, fistN: 0, hudAt: {}, hudTimer: 0
   };
   var gW = 72, gH = 54;
   var gCan = document.createElement('canvas');
@@ -4388,6 +4394,10 @@
       gesture.stream = null;
     }
     if (gestureVideo){ gestureVideo.classList.remove('cam-live'); gestureVideo.srcObject = null; }
+    if (handDots){
+      handDots.classList.remove('on');
+      try { handDots.getContext('2d').clearRect(0, 0, handDots.width, handDots.height); } catch (err){}
+    }
     gesture.prev = null; gesture.lastCx = null; gesture.lastCy = null;
     gesture.angAcc = 0; gesture.lastAng = null; gesture.frames = 0; gesture.pinchHits = 0;
     if (gestureHud) gestureHud.classList.remove('on');
@@ -4420,6 +4430,164 @@
     return true;
   }
 
+  /* ---------- 真手识别：MediaPipe 21 个手部关键点 ---------- */
+  var mpHands = null, mpBusy = false, mpLast = 0, mpFails = 0;
+  var HAND_CHAIN = [[0,1,2,3,4],[0,5,6,7,8],[0,9,10,11,12],[0,13,14,15,16],[0,17,18,19,20],[5,9,13,17]];
+  var handDots = document.getElementById('handDots');
+
+  function mpLoad(){
+    if (!window.Hands) return false;
+    if (mpHands) return true;
+    try {
+      mpHands = new window.Hands({
+        locateFile: function(f){
+          return 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/' + f;
+        }
+      });
+      mpHands.setOptions({
+        maxNumHands: 1,
+        modelComplexity: 0,
+        minDetectionConfidence: 0.6,
+        minTrackingConfidence: 0.55
+      });
+      mpHands.onResults(onHandResults);
+      return true;
+    } catch (err){
+      mpHands = null;
+      return false;
+    }
+  }
+
+  function drawHandDots(lm){
+    if (!handDots) return;
+    var g2 = handDots.getContext('2d');
+    var w = handDots.width, h = handDots.height;
+    g2.clearRect(0, 0, w, h);
+    if (!lm) return;
+    g2.lineWidth = 2.5;
+    g2.strokeStyle = 'rgba(143,227,168,.9)';
+    for (var c = 0; c < HAND_CHAIN.length; c++){
+      var ch = HAND_CHAIN[c];
+      g2.beginPath();
+      for (var i = 0; i < ch.length; i++){
+        var pt = lm[ch[i]];
+        var x = (1 - pt.x) * w, y = pt.y * h;
+        if (i === 0) g2.moveTo(x, y); else g2.lineTo(x, y);
+      }
+      g2.stroke();
+    }
+    g2.fillStyle = '#f4d78a';
+    for (var k = 0; k < lm.length; k++){
+      g2.beginPath();
+      g2.arc((1 - lm[k].x) * w, lm[k].y * h, 3.2, 0, 6.2832);
+      g2.fill();
+    }
+  }
+
+  function onHandResults(res){
+    mpBusy = false;
+    if (!gesture.on) return;
+    if (!gesture.handReady){
+      gesture.handReady = true;
+      gesture.engine = 'hand';
+      showToast('手部识别已就绪，手放镜头前试试');
+    }
+    var lm = (res.multiHandLandmarks && res.multiHandLandmarks[0]) || null;
+    drawHandDots(lm);
+    var now = performance.now();
+    gesture.frames++;
+
+    if (!lm){
+      gesture.idle++;
+      gesture.pinchN = 0;
+      if (gesture.photoHold && gesture.idle > 5){
+        if (lightbox.classList.contains('open')) closeLightbox();
+        gesture.photoHold = false;
+      }
+      if (gesture.idle > 35 && scatterWant) scatterWant = false;
+      return;
+    }
+
+    gesture.idle = 0;
+    var wrist = lm[0], mid = lm[9];
+    var sc = Math.sqrt(Math.pow(mid.x - wrist.x, 2) + Math.pow(mid.y - wrist.y, 2)) || 0.08;
+    function dd(a, b){
+      var dx = a.x - b.x, dy = a.y - b.y, dz = (a.z || 0) - (b.z || 0);
+      return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    var tips = [8, 12, 16, 20], bases = [5, 9, 13, 17], ext = 0;
+    for (var k = 0; k < 4; k++){
+      if (dd(lm[tips[k]], wrist) > dd(lm[bases[k]], wrist) * 1.12) ext++;
+    }
+    var pinchD = dd(lm[4], lm[8]) / sc;
+    var cx = 1 - mid.x;           /* 镜像：手在左，树往右 */
+    /* 握拳时拇指食指也挨得近，所以必须配合手指伸展才算「捏」 */
+    var pinch = pinchD < 0.62 && ext >= 2;
+
+    /* 手的位置直接映射转角：手一动树就跟着转 */
+    rot += ((0.5 - cx) * 3.2 - rot) * 0.22;
+    inertia *= 0.6;
+
+    if (pinch){
+      gesture.pinchN = (gesture.pinchN || 0) + 1;
+      if (gesture.pinchN === 4 && now - gesture.lastPinch > 1200){
+        if (pinchPhoto()){
+          gesture.photoHold = true;
+          gesture.lastPinch = now;
+          gestureHudShow('pinch', '捏合 · 弹出一张照片', '张开手指就收回');
+        }
+      }
+    } else {
+      gesture.pinchN = 0;
+      if (gesture.photoHold){
+        if (lightbox.classList.contains('open')) closeLightbox();
+        gesture.photoHold = false;
+      }
+    }
+
+    /* 手掌张开 / 握拳：要连续 3 帧稳定才切换一次，既不跳也不卡 */
+    if (ext >= 3 && !pinch){
+      gesture.openN++; gesture.fistN = 0;
+      if (gesture.openN >= 3 && !scatterWant){
+        scatterWant = true;
+        gesture.lastShape = now;
+        gestureHudShow('open', '手掌张开 · 散成星云', '握拳就收拢');
+      }
+    } else if (ext === 0 && !pinch){
+      gesture.fistN++; gesture.openN = 0;
+      if (gesture.fistN >= 3 && scatterWant){
+        scatterWant = false;
+        gesture.lastShape = now;
+        gestureHudShow('fist', '握拳 · 收拢成树', '');
+      }
+    } else {
+      gesture.openN = 0; gesture.fistN = 0;
+      if (!pinch && Math.abs(cx - 0.5) > 0.07) gestureHudShow('rot', '移动手 · 树跟着转', '');
+    }
+
+    /* 手绕一圈：环视一整圈 */
+    var ax = cx - 0.5, ay = mid.y - 0.5;
+    if (Math.sqrt(ax * ax + ay * ay) > 0.06){
+      var ang = Math.atan2(ay, ax);
+      if (gesture.lastAng !== null){
+        var da = ang - gesture.lastAng;
+        while (da > Math.PI) da -= 6.2832;
+        while (da < -Math.PI) da += 6.2832;
+        if (Math.abs(da) < 0.8) gesture.angAcc += da;
+      }
+      gesture.lastAng = ang;
+    } else {
+      gesture.lastAng = null;
+    }
+    gesture.angAcc *= 0.97;
+    if (Math.abs(gesture.angAcc) > 3.6 && now - gesture.lastOrbit > 2000){
+      inertia = (gesture.angAcc > 0 ? -1 : 1) * 4.2;
+      gesture.angAcc = 0;
+      gesture.lastOrbit = now;
+      gestureHudShow('orbit', '绕圈 · 环视一整圈', '');
+    }
+  }
+
   function gestureStart(){
     if (gesture.on) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
@@ -4442,7 +4610,12 @@
         if (gestureNote) gestureNote.textContent = '已开启 · 随手挥动';
         if (gesturePill) gesturePill.classList.add('on');
         syncGestureChips('on');
-        showToast('摊手散开、握拳收拢、捏指弹照片，左右挥手让树慢慢转');
+        if (mpLoad()){
+          showToast('手放镜头前：移动转树、张开散开、握拳收拢、捏合看照片');
+        } else {
+          showToast('摊手散开、握拳收拢、捏住出照片，左右移动让树转');
+        }
+        if (handDots) handDots.classList.add('on');
         gestureLoop();
       })
       .catch(function(err){
@@ -4455,6 +4628,22 @@
     if (!gesture.on) return;
     gesture.raf = requestAnimationFrame(gestureLoop);
     var now = ts || performance.now();
+    /* 手部模型在后台并行加载/推理：没出结果前，简易识别照常工作 */
+    if (mpHands){
+      if (mpBusy && now - mpLast > 12000) mpBusy = false;
+      if (!mpBusy && now - mpLast > 110 && gestureVideo.readyState >= 2){
+        mpLast = now;
+        mpBusy = true;
+        try {
+          var pr = mpHands.send({ image: gestureVideo });
+          if (pr && pr.then) pr.then(function(){ mpBusy = false; }, function(){ mpBusy = false; });
+        } catch (err){
+          mpBusy = false;
+          if (++mpFails > 4) mpHands = null;
+        }
+      }
+    }
+    if (gesture.engine === 'hand') return;
     /* 每秒算 15 次，够跟手也不烧性能 */
     if (now - gesture.lastT < 66) return;
     gesture.lastT = now;
