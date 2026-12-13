@@ -2585,20 +2585,30 @@
     var dt = Math.min(0.05, (now - (render._last || now)) / 1000);
     render._last = now;
 
+    /* 实时帧率：页面已经吃不消时，把手部推理再放慢一点，先保动画流畅 */
+    gesture.fpsAcc = (gesture.fpsAcc || 0) + dt;
+    gesture.fpsN = (gesture.fpsN || 0) + 1;
+    if (gesture.on && gesture.fpsAcc > 1){
+      var fr = gesture.fpsN / gesture.fpsAcc;
+      gesture.fpsAcc = 0; gesture.fpsN = 0;
+      gesture.gap = Math.min(340, Math.max(140, Math.round(150 + Math.max(0, 52 - fr) * 9)));
+    }
+
     /* 设备吃力就自动减点，保证动画顺滑 */
-    if (!conf().solid && (state.pw || 1) <= 1 && perfTries < 3 && t > 3){
+    if (!conf().solid && (state.pw || 1) <= 1 && perfTries < (gesture.on ? 7 : 3) && t > 3){
       perfAcc += dt;
       perfFrames++;
       if (perfAcc >= 1.4){
         var fpsNow = perfFrames / perfAcc;
         perfAcc = 0;
         perfFrames = 0;
-        if (fpsNow < 40 && density > 0.46){
-          density = Math.max(0.46, density * (fpsNow < 26 ? 0.62 : 0.80));
+        var dFloor = gesture.on ? 0.34 : 0.46;
+        if (fpsNow < (gesture.on ? 46 : 40) && density > dFloor){
+          density = Math.max(dFloor, density * (fpsNow < 26 ? 0.60 : 0.78));
           perfTries++;
           buildTree();
         } else {
-          perfTries = 3;
+          perfTries = gesture.on ? 7 : 3;
         }
       }
     }
@@ -4394,6 +4404,7 @@
       gesture.stream = null;
     }
     if (gestureVideo){ gestureVideo.classList.remove('cam-live'); gestureVideo.srcObject = null; }
+    if (density < 1){ density = 1; buildTree(); }
     if (handDots){
       handDots.classList.remove('on');
       try { handDots.getContext('2d').clearRect(0, 0, handDots.width, handDots.height); } catch (err){}
@@ -4434,6 +4445,10 @@
   var mpHands = null, mpBusy = false, mpLast = 0, mpFails = 0;
   var HAND_CHAIN = [[0,1,2,3,4],[0,5,6,7,8],[0,9,10,11,12],[0,13,14,15,16],[0,17,18,19,20],[5,9,13,17]];
   var handDots = document.getElementById('handDots');
+  /* 先把画面缩到 256×192 再喂模型：模型内部本来也只吃这么大，省一次高清纹理上传 */
+  var mpCanvas = document.createElement('canvas');
+  mpCanvas.width = 256; mpCanvas.height = 192;
+  var mpCtx = mpCanvas.getContext('2d', { alpha: false });
 
   function mpLoad(){
     if (!window.Hands) return false;
@@ -4493,7 +4508,8 @@
       showToast('手部识别已就绪，手放镜头前试试');
     }
     var lm = (res.multiHandLandmarks && res.multiHandLandmarks[0]) || null;
-    drawHandDots(lm);
+    gesture.sketchN = (gesture.sketchN || 0) + 1;
+    if (gesture.sketchN % 2 === 1) drawHandDots(lm);
     var now = performance.now();
     gesture.frames++;
 
@@ -4595,7 +4611,12 @@
       return;
     }
     showToast('正在打开摄像头…');
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 320, height: 240 }, audio: false })
+    navigator.mediaDevices.getUserMedia({ video: {
+      facingMode: 'user',
+      width: { ideal: 320, max: 480 },
+      height: { ideal: 240, max: 360 },
+      frameRate: { ideal: 20, max: 24 }
+    }, audio: false })
       .then(function(stream){
         gesture.stream = stream;
         document.body.appendChild(gestureVideo);
@@ -4631,11 +4652,12 @@
     /* 手部模型在后台并行加载/推理：没出结果前，简易识别照常工作 */
     if (mpHands){
       if (mpBusy && now - mpLast > 12000) mpBusy = false;
-      if (!mpBusy && now - mpLast > 110 && gestureVideo.readyState >= 2){
+      if (!mpBusy && now - mpLast > (gesture.gap || 165) && !document.hidden && gestureVideo.readyState >= 2){
         mpLast = now;
         mpBusy = true;
         try {
-          var pr = mpHands.send({ image: gestureVideo });
+          mpCtx.drawImage(gestureVideo, 0, 0, 256, 192);
+          var pr = mpHands.send({ image: mpCanvas });
           if (pr && pr.then) pr.then(function(){ mpBusy = false; }, function(){ mpBusy = false; });
         } catch (err){
           mpBusy = false;
