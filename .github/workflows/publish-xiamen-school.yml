@@ -1,0 +1,59 @@
+name: Publish Xiamen school planner
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-xiamen-school.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publish-xiamen-school
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Import the approved HTML only
+        shell: bash
+        run: |
+          set -euo pipefail
+          dest=xiamen-school/index.html
+          checksum=c67bf3cf7a55d181fb0da2f8295450ddaff7a9c587a8e3e5906a9d01262e7fad
+          if test -f "$dest" && printf '%s  %s\n' "$checksum" "$dest" | sha256sum -c -; then exit 0; fi
+          if test -e "$dest"; then printf 'Refusing to replace an unrelated file.\n'; exit 1; fi
+          tmp=$(mktemp)
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 60 'https://aka.doubaocdn.com/s/q68WZR4PDe' -o "$tmp"
+          printf '%s  %s\n' "$checksum" "$tmp" | sha256sum -c -
+          mkdir -p xiamen-school
+          install -m 0644 "$tmp" "$dest"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- "$dest"
+          git commit -m 'Add 学大Ai升学规划 under xiamen-school/'
+          git push origin HEAD:main
+      - name: Prepare existing website and new section
+        run: |
+          mkdir -p "$RUNNER_TEMP/site"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/site"
+          rm -rf "$RUNNER_TEMP/site/.github"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/site
+  deploy:
+    needs: import
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy unchanged homepage and new planner
+        id: publish
+        uses: actions/deploy-pages@v4
