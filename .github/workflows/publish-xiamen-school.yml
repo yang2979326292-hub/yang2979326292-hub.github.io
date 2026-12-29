@@ -18,25 +18,26 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-      - name: Import the approved HTML only
+      - name: Update only the approved planner version
         shell: bash
         run: |
           set -euo pipefail
           dest=xiamen-school/index.html
-          checksum=c67bf3cf7a55d181fb0da2f8295450ddaff7a9c587a8e3e5906a9d01262e7fad
-          if test -f "$dest" && printf '%s  %s\n' "$checksum" "$dest" | sha256sum -c -; then exit 0; fi
-          if test -e "$dest"; then printf 'Refusing to replace an unrelated file.\n'; exit 1; fi
+          old=c67bf3cf7a55d181fb0da2f8295450ddaff7a9c587a8e3e5906a9d01262e7fad
+          new=e523528b598d03f6e699b2f7df3632c36e64e75f3a21b5b2fe574dea39953b2c
+          current=$(sha256sum "$dest" | cut -d' ' -f1)
+          if [[ "$current" == "$new" ]]; then exit 0; fi
+          if [[ "$current" != "$old" ]]; then printf 'Unexpected source version; stopping.\n'; exit 1; fi
           tmp=$(mktemp)
-          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 60 'https://aka.doubaocdn.com/s/q68WZR4PDe' -o "$tmp"
-          printf '%s  %s\n' "$checksum" "$tmp" | sha256sum -c -
-          mkdir -p xiamen-school
+          curl --proto '=https' --proto-redir '=https' -fsSL --max-time 60 --retry 2 'https://aka.doubaocdn.com/s/9rdBQoAlv9' -o "$tmp"
+          printf '%s  %s\n' "$new" "$tmp" | sha256sum -c -
           install -m 0644 "$tmp" "$dest"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -- "$dest"
-          git commit -m 'Add 学大Ai升学规划 under xiamen-school/'
+          git commit -m '厦门市升学预查系统：官方三年投档及分科测算'
           git push origin HEAD:main
-      - name: Prepare existing website and new section
+      - name: Preserve existing homepage and all public sections
         run: |
           mkdir -p "$RUNNER_TEMP/site"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/site"
@@ -54,6 +55,6 @@ jobs:
       pages: write
       id-token: write
     steps:
-      - name: Deploy unchanged homepage and new planner
+      - name: Deploy site
         id: publish
         uses: actions/deploy-pages@v4
